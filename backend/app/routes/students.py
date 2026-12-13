@@ -149,3 +149,4 @@ async def delete_student(student_id: int):
         "message": f"Student {student_id} deleted successfully",
         "studentId": student_id,
     }
+

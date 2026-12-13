@@ -25,3 +25,4 @@ advanced_db_assignment/
    See [backend/README.md](backend/README.md).
 3. **Start the frontend:**
    See [frontend/README.md](frontend/README.md).
+

@@ -37,3 +37,4 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 | `POST` | `/api/students` | Create a new student (`201`, `400` validation, `409` duplicate) |
 | `PUT` | `/api/students/{studentId}` | Update editable fields (`200`, `400`, `404`) |
 | `DELETE` | `/api/students/{studentId}` | Delete a student (`200`, `404`) |
+

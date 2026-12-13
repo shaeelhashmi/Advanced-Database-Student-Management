@@ -74,3 +74,4 @@ async def generic_exception_handler(_request: Request, _exc: Exception):
 
 
 app.include_router(students_router)
+

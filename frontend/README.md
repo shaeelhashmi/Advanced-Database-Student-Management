@@ -19,3 +19,4 @@ Plain HTML, CSS, and JavaScript web interface for managing `UniversityDB.student
    python3 -m http.server 8080
    ```
 3. Open `http://127.0.0.1:8080` in your browser.
+

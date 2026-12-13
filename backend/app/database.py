@@ -46,3 +46,4 @@ async def ping_db() -> bool:
         return True
     except PyMongoError:
         return False
+

@@ -395,3 +395,4 @@ document.addEventListener("DOMContentLoaded", () => {
   checkHealth();
   loadStudents();
 });
+

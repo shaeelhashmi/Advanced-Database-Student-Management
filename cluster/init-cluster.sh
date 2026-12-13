@@ -150,3 +150,4 @@ docker exec mongo-mongos mongosh --host 127.0.0.1 --port 27017 --quiet --eval 's
 docker exec mongo-mongos mongosh --host 127.0.0.1 --port 27017 --quiet --eval 'db.getSiblingDB("UniversityDB").students.getShardDistribution()' > "${EVIDENCE_DIR}/shard_distribution.txt"
 
 echo "==> Cluster initialization and verification complete."
+

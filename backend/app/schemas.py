@@ -69,3 +69,4 @@ class StudentUpdate(BaseModel):
 
 class StudentOut(StudentBase):
     studentId: int
+
