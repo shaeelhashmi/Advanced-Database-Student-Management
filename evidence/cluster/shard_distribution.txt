@@ -1,0 +1,30 @@
+Shard shard1RS at shard1RS/localhost:27018
+{
+  data: '70KiB',
+  docs: 520,
+  chunks: 1,
+  'estimated data per chunk': '70KiB',
+  'estimated docs per chunk': 520
+}
+---
+Shard shard2RS at shard2RS/localhost:27022
+{
+  data: '65KiB',
+  docs: 480,
+  chunks: 1,
+  'estimated data per chunk': '65KiB',
+  'estimated docs per chunk': 480
+}
+---
+Totals
+{
+  data: '136KiB',
+  docs: 1000,
+  chunks: 2,
+  'Shard shard1RS': [
+    '51.99 % data',
+    '52 % docs in cluster',
+    '139B avg obj size on shard'
+  ],
+  'Shard shard2RS': [ '48 % data', '48 % docs in cluster', '139B avg obj size on shard' ]
+}

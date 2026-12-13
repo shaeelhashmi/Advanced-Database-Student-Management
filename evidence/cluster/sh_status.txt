@@ -1,0 +1,96 @@
+shardingVersion
+{
+  _id: ObjectId('6b1e490d8d54d1104b4f45cc'),
+  clusterId: ObjectId('6b1e490d8d54d1104b4f45cb')
+}
+---
+shards
+[
+  {
+    _id: 'shard1RS',
+    uuid: UUID('c6c08278-6b38-4b50-a80f-a1e7b4bde913'),
+    host: 'shard1RS/localhost:27018',
+    topologyTime: Timestamp({ t: 1797146899, i: 44 }),
+    replSetConfigVersion: Long('-1')
+  },
+  {
+    _id: 'shard2RS',
+    uuid: UUID('ad302d75-2ca6-428f-b4d6-deddac60243d'),
+    host: 'shard2RS/localhost:27022',
+    topologyTime: Timestamp({ t: 1797146900, i: 45 }),
+    replSetConfigVersion: Long('-1')
+  }
+]
+---
+active mongoses
+[ { '9.0.8': 1 } ]
+---
+autosplit
+{ 'Currently enabled': 'yes' }
+---
+balancer
+{
+  'Currently enabled': 'yes',
+  'Currently running': 'no',
+  'Failed balancer rounds in last 5 attempts': 0,
+  'Migration Results for the last 24 hours': 'No recent migrations'
+}
+---
+shardedDataDistribution
+[
+  {
+    ns: 'UniversityDB.students',
+    shards: [
+      {
+        shardName: 'shard1RS',
+        numOrphanedDocs: 0,
+        numOwnedDocuments: 520,
+        ownedSizeBytes: 72280,
+        orphanedSizeBytes: 0
+      },
+      {
+        shardName: 'shard2RS',
+        numOrphanedDocs: 0,
+        numOwnedDocuments: 480,
+        ownedSizeBytes: 66720,
+        orphanedSizeBytes: 0
+      }
+    ]
+  }
+]
+---
+databases
+[
+  {
+    database: { _id: 'config', primary: 'config', partitioned: true },
+    collections: {}
+  },
+  {
+    database: {
+      _id: 'UniversityDB',
+      primary: 'shard1RS',
+      version: {
+        uuid: UUID('4c96ba98-1d48-4f7f-9c19-023e54efc611'),
+        timestamp: Timestamp({ t: 1797146901, i: 5 }),
+        lastMod: 1
+      }
+    },
+    collections: {
+      'UniversityDB.students': {
+        shardKey: { studentId: 'hashed' },
+        unique: false,
+        balancing: true,
+        allowMigrations: true,
+        chunkMetadata: [
+          { shard: 'shard1RS', nChunks: 1 },
+          { shard: 'shard2RS', nChunks: 1 }
+        ],
+        chunks: [
+          { min: { studentId: MinKey() }, max: { studentId: Long('0') }, 'on shard': 'shard2RS', 'last modified': Timestamp({ t: 1, i: 0 }) },
+          { min: { studentId: Long('0') }, max: { studentId: MaxKey() }, 'on shard': 'shard1RS', 'last modified': Timestamp({ t: 1, i: 1 }) }
+        ],
+        tags: []
+      }
+    }
+  }
+]
