@@ -1,0 +1,13 @@
+# Python / FastAPI
+backend/.venv/
+backend/.env
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# OS / Editor
+.DS_Store
+*.swp
+.vscode/
+.idea/
