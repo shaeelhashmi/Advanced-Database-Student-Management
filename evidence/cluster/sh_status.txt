@@ -11,14 +11,14 @@ shards
     uuid: UUID('c6c08278-6b38-4b50-a80f-a1e7b4bde913'),
     host: 'shard1RS/localhost:27018',
     topologyTime: Timestamp({ t: 1797146899, i: 44 }),
-    replSetConfigVersion: Long('-1')
+    replSetConfigVersion: Long('1')
   },
   {
     _id: 'shard2RS',
     uuid: UUID('ad302d75-2ca6-428f-b4d6-deddac60243d'),
     host: 'shard2RS/localhost:27022',
     topologyTime: Timestamp({ t: 1797146900, i: 45 }),
-    replSetConfigVersion: Long('-1')
+    replSetConfigVersion: Long('1')
   }
 ]
 ---
@@ -56,6 +56,18 @@ shardedDataDistribution
         orphanedSizeBytes: 0
       }
     ]
+  },
+  {
+    ns: 'config.system.sessions',
+    shards: [
+      {
+        shardName: 'shard1RS',
+        numOrphanedDocs: 0,
+        numOwnedDocuments: 64,
+        ownedSizeBytes: 6336,
+        orphanedSizeBytes: 0
+      }
+    ]
   }
 ]
 ---
@@ -63,7 +75,19 @@ databases
 [
   {
     database: { _id: 'config', primary: 'config', partitioned: true },
-    collections: {}
+    collections: {
+      'config.system.sessions': {
+        shardKey: { _id: 1 },
+        unique: false,
+        balancing: true,
+        allowMigrations: true,
+        chunkMetadata: [ { shard: 'shard1RS', nChunks: 1 } ],
+        chunks: [
+          { min: { _id: MinKey() }, max: { _id: MaxKey() }, 'on shard': 'shard1RS', 'last modified': Timestamp({ t: 1, i: 0 }) }
+        ],
+        tags: []
+      }
+    }
   },
   {
     database: {
