@@ -9,16 +9,20 @@ const state = {
   mode: "create", // "create" | "edit"
   editingId: null,
   deletingId: null,
-  isBusy: false,
+  lastTrigger: null,
   studentsById: new Map(),
 };
 
 const el = {
   statusBadge: document.getElementById("api-status-badge"),
+  statusText: document.getElementById("api-status-text"),
   refreshHealthBtn: document.getElementById("refresh-health-btn"),
-  alertBanner: document.getElementById("alert-banner"),
-  alertMessage: document.getElementById("alert-message"),
-  alertCloseBtn: document.getElementById("alert-close-btn"),
+  statusBanner: document.getElementById("status-banner"),
+  statusMessage: document.getElementById("status-message"),
+  statusCloseBtn: document.getElementById("status-close-btn"),
+  errorBanner: document.getElementById("error-banner"),
+  errorMessage: document.getElementById("error-message"),
+  errorCloseBtn: document.getElementById("error-close-btn"),
   searchInput: document.getElementById("search-input"),
   departmentFilter: document.getElementById("department-filter"),
   lookupIdInput: document.getElementById("lookup-id-input"),
@@ -30,9 +34,9 @@ const el = {
   prevPageBtn: document.getElementById("prev-page-btn"),
   nextPageBtn: document.getElementById("next-page-btn"),
   pageInfo: document.getElementById("page-info"),
-  formModal: document.getElementById("form-modal"),
-  formModalTitle: document.getElementById("form-modal-title"),
-  closeFormModalBtn: document.getElementById("close-form-modal-btn"),
+  formDialog: document.getElementById("form-dialog"),
+  formDialogTitle: document.getElementById("form-dialog-title"),
+  closeFormDialogBtn: document.getElementById("close-form-dialog-btn"),
   cancelFormBtn: document.getElementById("cancel-form-btn"),
   studentForm: document.getElementById("student-form"),
   formErrorBox: document.getElementById("form-error-box"),
@@ -43,15 +47,34 @@ const el = {
   formSemester: document.getElementById("form-semester"),
   formEmail: document.getElementById("form-email"),
   formCgpa: document.getElementById("form-cgpa"),
-  viewModal: document.getElementById("view-modal"),
+  viewDialog: document.getElementById("view-dialog"),
   viewDetailsList: document.getElementById("view-details-list"),
-  closeViewModalBtn: document.getElementById("close-view-modal-btn"),
+  closeViewDialogBtn: document.getElementById("close-view-dialog-btn"),
   okViewBtn: document.getElementById("ok-view-btn"),
-  deleteModal: document.getElementById("delete-modal"),
+  deleteDialog: document.getElementById("delete-dialog"),
+  deleteDialogTitle: document.getElementById("delete-dialog-title"),
   deleteConfirmText: document.getElementById("delete-confirm-text"),
-  closeDeleteModalBtn: document.getElementById("close-delete-modal-btn"),
+  closeDeleteDialogBtn: document.getElementById("close-delete-dialog-btn"),
   cancelDeleteBtn: document.getElementById("cancel-delete-btn"),
   confirmDeleteBtn: document.getElementById("confirm-delete-btn"),
+};
+
+const fieldErrorEls = {
+  studentId: document.getElementById("form-student-id-error"),
+  name: document.getElementById("form-name-error"),
+  department: document.getElementById("form-department-error"),
+  semester: document.getElementById("form-semester-error"),
+  email: document.getElementById("form-email-error"),
+  cgpa: document.getElementById("form-cgpa-error"),
+};
+
+const fieldInputEls = {
+  studentId: el.formStudentId,
+  name: el.formName,
+  department: el.formDepartment,
+  semester: el.formSemester,
+  email: el.formEmail,
+  cgpa: el.formCgpa,
 };
 
 function escapeHtml(str) {
@@ -63,26 +86,101 @@ function escapeHtml(str) {
     .replaceAll("'", "&#39;");
 }
 
-function showAlert(message, type = "success") {
-  el.alertMessage.textContent = message;
-  el.alertBanner.className = `alert alert-${type}`;
+function showStatus(message) {
+  el.errorBanner.classList.add("hidden");
+  el.statusMessage.textContent = message;
+  el.statusBanner.classList.remove("hidden");
 }
 
-function hideAlert() {
-  el.alertBanner.classList.add("hidden");
+function showError(message) {
+  el.statusBanner.classList.add("hidden");
+  el.errorMessage.textContent = message;
+  el.errorBanner.classList.remove("hidden");
+}
+
+function hideBanners() {
+  el.statusBanner.classList.add("hidden");
+  el.errorBanner.classList.add("hidden");
 }
 
 function setLoading(loading) {
-  state.isBusy = loading;
   el.loadingIndicator.classList.toggle("hidden", !loading);
   el.prevPageBtn.disabled = loading || state.page <= 1;
   el.nextPageBtn.disabled = loading || state.page >= state.totalPages;
 }
 
+function clearFieldErrors() {
+  Object.keys(fieldInputEls).forEach((key) => {
+    const input = fieldInputEls[key];
+    const errorEl = fieldErrorEls[key];
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+    errorEl.textContent = "";
+    errorEl.classList.add("hidden");
+  });
+}
+
+function setFieldError(key, message) {
+  const input = fieldInputEls[key];
+  const errorEl = fieldErrorEls[key];
+  if (!input || !errorEl) return;
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", errorEl.id);
+  errorEl.textContent = message;
+  errorEl.classList.remove("hidden");
+}
+
+function validateStudentForm() {
+  clearFieldErrors();
+  const errors = [];
+
+  const rawId = el.formStudentId.value.trim();
+  const studentId = Number(rawId);
+  if (state.mode === "create" && (!rawId || !Number.isInteger(studentId) || studentId <= 0)) {
+    errors.push(["studentId", "Enter a positive whole number (e.g. 1001)."]);
+  }
+
+  const name = el.formName.value.trim();
+  if (!name) {
+    errors.push(["name", "Enter the student's full name."]);
+  }
+
+  const department = el.formDepartment.value.trim();
+  if (!department) {
+    errors.push(["department", "Enter a department code (e.g. CS or SE)."]);
+  }
+
+  const rawSem = el.formSemester.value.trim();
+  const semester = Number(rawSem);
+  if (!rawSem || !Number.isInteger(semester) || semester < 1 || semester > 8) {
+    errors.push(["semester", "Enter a semester from 1 to 8."]);
+  }
+
+  const email = el.formEmail.value.trim();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.push(["email", "Enter a valid email address (e.g. student@example.edu)."]);
+  }
+
+  const rawCgpa = el.formCgpa.value.trim();
+  const cgpa = Number(rawCgpa);
+  if (rawCgpa === "" || Number.isNaN(cgpa) || cgpa < 0 || cgpa > 4) {
+    errors.push(["cgpa", "Enter a CGPA from 0.00 to 4.00."]);
+  }
+
+  if (errors.length > 0) {
+    errors.forEach(([key, msg]) => setFieldError(key, msg));
+    const firstKey = errors[0][0];
+    fieldInputEls[firstKey].focus();
+    return null;
+  }
+
+  return { studentId, name, department, semester, email, cgpa };
+}
+
 function extractErrorMessage(data, fallback) {
   if (!data) return fallback;
   if (Array.isArray(data.errors) && data.errors.length > 0) {
-    return data.errors.map((e) => `${e.field}: ${e.message}`).join(" | ");
+    return data.errors.map((e) => `${e.field}: ${e.message}`).join(" — ");
   }
   if (typeof data.detail === "string") {
     return data.detail;
@@ -98,7 +196,7 @@ async function apiRequest(path, options = {}) {
       ...options,
     });
   } catch {
-    throw new Error("Unable to reach the backend API server. Please ensure it is running.");
+    throw new Error("Unable to reach the backend API. Check that the server is running and try again.");
   }
 
   let data = null;
@@ -115,20 +213,22 @@ async function apiRequest(path, options = {}) {
   return data;
 }
 
+function updateHealthBadge(variant, text) {
+  el.statusBadge.className = `badge badge-${variant}`;
+  el.statusText.textContent = text;
+}
+
 async function checkHealth() {
   try {
     const res = await fetch(`${API_BASE}/health`);
     const data = await res.json();
     if (res.ok && data.mongodb === "connected") {
-      el.statusBadge.textContent = "API: Up | MongoDB: Connected";
-      el.statusBadge.className = "badge badge-ok";
+      updateHealthBadge("ok", "API: Up — MongoDB: Connected");
     } else {
-      el.statusBadge.textContent = "API: Up | MongoDB: Disconnected";
-      el.statusBadge.className = "badge badge-error";
+      updateHealthBadge("error", "API: Up — MongoDB: Disconnected");
     }
   } catch {
-    el.statusBadge.textContent = "API: Unreachable";
-    el.statusBadge.className = "badge badge-error";
+    updateHealthBadge("error", "API: Unreachable");
   }
 }
 
@@ -156,7 +256,7 @@ async function loadStudents() {
     renderTable(students);
   } catch (err) {
     el.tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${escapeHtml(err.message)}</td></tr>`;
-    showAlert(err.message, "error");
+    showError(err.message);
   } finally {
     setLoading(false);
   }
@@ -164,7 +264,31 @@ async function loadStudents() {
 
 function renderTable(students) {
   if (!students.length) {
-    el.tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No matching student records found.</td></tr>';
+    const hasFilters = state.search.trim() !== "" || state.department !== "All";
+    if (hasFilters) {
+      el.tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="empty-cell">
+            <div class="empty-state">
+              <p>No students match the current search or department filter.</p>
+              <button type="button" id="clear-filters-btn" class="btn btn-secondary btn-sm">Clear filters</button>
+            </div>
+          </td>
+        </tr>`;
+      const clearBtn = document.getElementById("clear-filters-btn");
+      if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+          state.search = "";
+          state.department = "All";
+          state.page = 1;
+          el.searchInput.value = "";
+          el.departmentFilter.value = "All";
+          loadStudents();
+        });
+      }
+    } else {
+      el.tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No student records yet. Select Add student to create one.</td></tr>';
+    }
     return;
   }
 
@@ -172,12 +296,12 @@ function renderTable(students) {
     .map(
       (s) => `
       <tr>
-        <td>${escapeHtml(s.studentId)}</td>
+        <td class="num-cell">${escapeHtml(s.studentId)}</td>
         <td>${escapeHtml(s.name)}</td>
         <td>${escapeHtml(s.department)}</td>
-        <td>${escapeHtml(s.semester)}</td>
+        <td class="num-cell">${escapeHtml(s.semester)}</td>
         <td>${escapeHtml(s.email)}</td>
-        <td>${Number(s.cgpa).toFixed(2)}</td>
+        <td class="num-cell">${Number(s.cgpa).toFixed(2)}</td>
         <td class="actions-cell">
           <button type="button" class="btn btn-secondary btn-sm" data-action="view" data-id="${s.studentId}">View</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${s.studentId}">Edit</button>
@@ -188,15 +312,26 @@ function renderTable(students) {
     .join("");
 }
 
-function openFormModal(mode, student = null) {
+function closeDialogAndRestoreFocus(dialog) {
+  if (dialog.open) dialog.close();
+  if (state.lastTrigger && typeof state.lastTrigger.focus === "function") {
+    state.lastTrigger.focus();
+  }
+  state.lastTrigger = null;
+}
+
+function openFormDialog(mode, student = null, trigger = null) {
   state.mode = mode;
   state.editingId = student ? student.studentId : null;
+  state.lastTrigger = trigger;
+
+  clearFieldErrors();
   el.formErrorBox.classList.add("hidden");
   el.formErrorBox.textContent = "";
 
   if (mode === "edit" && student) {
-    el.formModalTitle.textContent = `Edit Student #${student.studentId}`;
-    el.submitFormBtn.textContent = "Update Student";
+    el.formDialogTitle.textContent = `Edit student #${student.studentId}`;
+    el.submitFormBtn.textContent = "Update student";
     el.formStudentId.value = student.studentId;
     el.formStudentId.readOnly = true;
     el.formName.value = student.name;
@@ -205,22 +340,18 @@ function openFormModal(mode, student = null) {
     el.formEmail.value = student.email;
     el.formCgpa.value = Number(student.cgpa).toFixed(2);
   } else {
-    el.formModalTitle.textContent = "Add Student";
-    el.submitFormBtn.textContent = "Save Student";
+    el.formDialogTitle.textContent = "Add student";
+    el.submitFormBtn.textContent = "Save student";
     el.studentForm.reset();
     el.formStudentId.readOnly = false;
   }
 
-  el.formModal.classList.remove("hidden");
+  el.formDialog.showModal();
   if (mode === "create") {
     el.formStudentId.focus();
   } else {
     el.formName.focus();
   }
-}
-
-function closeFormModal() {
-  el.formModal.classList.add("hidden");
 }
 
 async function handleFormSubmit(event) {
@@ -230,32 +361,29 @@ async function handleFormSubmit(event) {
   el.formErrorBox.classList.add("hidden");
   el.formErrorBox.textContent = "";
 
-  const studentId = Number(el.formStudentId.value);
-  const name = el.formName.value.trim();
-  const department = el.formDepartment.value.trim();
-  const semester = Number(el.formSemester.value);
-  const email = el.formEmail.value.trim();
-  const cgpa = Number(el.formCgpa.value);
+  const parsed = validateStudentForm();
+  if (!parsed) return;
 
   el.submitFormBtn.disabled = true;
   const originalLabel = el.submitFormBtn.textContent;
-  el.submitFormBtn.textContent = "Saving...";
+  el.submitFormBtn.textContent = "Saving…";
 
   try {
     if (state.mode === "create") {
       await apiRequest("/students", {
         method: "POST",
-        body: JSON.stringify({ studentId, name, department, semester, email, cgpa }),
+        body: JSON.stringify(parsed),
       });
-      closeFormModal();
-      showAlert(`Student #${studentId} created successfully.`, "success");
+      closeDialogAndRestoreFocus(el.formDialog);
+      showStatus(`Student #${parsed.studentId} added.`);
     } else {
+      const { name, department, semester, email, cgpa } = parsed;
       await apiRequest(`/students/${state.editingId}`, {
         method: "PUT",
         body: JSON.stringify({ name, department, semester, email, cgpa }),
       });
-      closeFormModal();
-      showAlert(`Student #${state.editingId} updated successfully.`, "success");
+      closeDialogAndRestoreFocus(el.formDialog);
+      showStatus(`Student #${state.editingId} updated.`);
     }
     await loadStudents();
   } catch (err) {
@@ -267,38 +395,35 @@ async function handleFormSubmit(event) {
   }
 }
 
-async function openViewModal(studentId) {
+async function openViewDialog(studentId, trigger = null) {
+  state.lastTrigger = trigger;
   try {
     const student = await apiRequest(`/students/${studentId}`);
     el.viewDetailsList.innerHTML = `
-      <dt>Student ID</dt><dd>${escapeHtml(student.studentId)}</dd>
+      <dt>Student ID</dt><dd class="num-cell">${escapeHtml(student.studentId)}</dd>
       <dt>Name</dt><dd>${escapeHtml(student.name)}</dd>
       <dt>Department</dt><dd>${escapeHtml(student.department)}</dd>
-      <dt>Semester</dt><dd>${escapeHtml(student.semester)}</dd>
+      <dt>Semester</dt><dd class="num-cell">${escapeHtml(student.semester)}</dd>
       <dt>Email</dt><dd>${escapeHtml(student.email)}</dd>
-      <dt>CGPA</dt><dd>${Number(student.cgpa).toFixed(2)}</dd>
+      <dt>CGPA</dt><dd class="num-cell">${Number(student.cgpa).toFixed(2)}</dd>
     `;
-    el.viewModal.classList.remove("hidden");
+    el.viewDialog.showModal();
+    el.okViewBtn.focus();
   } catch (err) {
-    showAlert(err.message, "error");
+    showError(err.message);
   }
 }
 
-function closeViewModal() {
-  el.viewModal.classList.add("hidden");
-}
-
-function openDeleteModal(studentId) {
+function openDeleteDialog(studentId, trigger = null) {
   const student = state.studentsById.get(studentId);
   state.deletingId = studentId;
+  state.lastTrigger = trigger;
   const label = student ? `${student.name} (#${studentId})` : `#${studentId}`;
-  el.deleteConfirmText.textContent = `Are you sure you want to delete ${label}? This action cannot be undone.`;
-  el.deleteModal.classList.remove("hidden");
-}
-
-function closeDeleteModal() {
-  el.deleteModal.classList.add("hidden");
-  state.deletingId = null;
+  el.deleteDialogTitle.textContent = `Delete ${label}?`;
+  el.deleteConfirmText.textContent =
+    "This permanently removes the student record from UniversityDB and cannot be undone.";
+  el.deleteDialog.showModal();
+  el.cancelDeleteBtn.focus();
 }
 
 async function confirmDelete() {
@@ -306,18 +431,20 @@ async function confirmDelete() {
   const targetId = state.deletingId;
 
   el.confirmDeleteBtn.disabled = true;
-  el.confirmDeleteBtn.textContent = "Deleting...";
+  el.confirmDeleteBtn.textContent = "Deleting…";
   try {
     await apiRequest(`/students/${targetId}`, { method: "DELETE" });
-    closeDeleteModal();
-    showAlert(`Student #${targetId} deleted successfully.`, "success");
+    state.deletingId = null;
+    closeDialogAndRestoreFocus(el.deleteDialog);
+    showStatus(`Student #${targetId} deleted.`);
     await loadStudents();
   } catch (err) {
-    closeDeleteModal();
-    showAlert(err.message, "error");
+    state.deletingId = null;
+    closeDialogAndRestoreFocus(el.deleteDialog);
+    showError(err.message);
   } finally {
     el.confirmDeleteBtn.disabled = false;
-    el.confirmDeleteBtn.textContent = "Delete Student";
+    el.confirmDeleteBtn.textContent = "Delete student";
   }
 }
 
@@ -340,10 +467,11 @@ el.departmentFilter.addEventListener("change", () => {
 el.lookupBtn.addEventListener("click", () => {
   const id = Number(el.lookupIdInput.value);
   if (!Number.isInteger(id) || id <= 0) {
-    showAlert("Please enter a valid positive Student ID to look up.", "error");
+    showError("Enter a positive whole number for Student ID.");
+    el.lookupIdInput.focus();
     return;
   }
-  openViewModal(id);
+  openViewDialog(id, el.lookupBtn);
 });
 
 el.prevPageBtn.addEventListener("click", () => {
@@ -367,32 +495,46 @@ el.tbody.addEventListener("click", (event) => {
   const action = btn.dataset.action;
 
   if (action === "view") {
-    openViewModal(id);
+    openViewDialog(id, btn);
   } else if (action === "edit") {
     const student = state.studentsById.get(id);
-    if (student) openFormModal("edit", student);
+    if (student) openFormDialog("edit", student, btn);
   } else if (action === "delete") {
-    openDeleteModal(id);
+    openDeleteDialog(id, btn);
   }
 });
 
-el.openAddBtn.addEventListener("click", () => openFormModal("create"));
-el.closeFormModalBtn.addEventListener("click", closeFormModal);
-el.cancelFormBtn.addEventListener("click", closeFormModal);
+el.openAddBtn.addEventListener("click", () => openFormDialog("create", null, el.openAddBtn));
+el.closeFormDialogBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.formDialog));
+el.cancelFormBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.formDialog));
 el.studentForm.addEventListener("submit", handleFormSubmit);
 
-el.closeViewModalBtn.addEventListener("click", closeViewModal);
-el.okViewBtn.addEventListener("click", closeViewModal);
+el.closeViewDialogBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.viewDialog));
+el.okViewBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.viewDialog));
 
-el.closeDeleteModalBtn.addEventListener("click", closeDeleteModal);
-el.cancelDeleteBtn.addEventListener("click", closeDeleteModal);
+el.closeDeleteDialogBtn.addEventListener("click", () => {
+  state.deletingId = null;
+  closeDialogAndRestoreFocus(el.deleteDialog);
+});
+el.cancelDeleteBtn.addEventListener("click", () => {
+  state.deletingId = null;
+  closeDialogAndRestoreFocus(el.deleteDialog);
+});
 el.confirmDeleteBtn.addEventListener("click", confirmDelete);
 
+[el.formDialog, el.viewDialog, el.deleteDialog].forEach((dialog) => {
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (dialog === el.deleteDialog) state.deletingId = null;
+    closeDialogAndRestoreFocus(dialog);
+  });
+});
+
 el.refreshHealthBtn.addEventListener("click", checkHealth);
-el.alertCloseBtn.addEventListener("click", hideAlert);
+el.statusCloseBtn.addEventListener("click", hideBanners);
+el.errorCloseBtn.addEventListener("click", hideBanners);
 
 document.addEventListener("DOMContentLoaded", () => {
   checkHealth();
   loadStudents();
 });
-
