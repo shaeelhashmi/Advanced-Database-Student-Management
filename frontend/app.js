@@ -1,4 +1,9 @@
-const API_BASE = "http://127.0.0.1:8000/api";
+const isLocalHost =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
+const API_BASE = isLocalHost
+  ? "http://127.0.0.1:8000/api"
+  : "https://advanced-database-student-management-1.onrender.com/api";
 
 const state = {
   page: 1,

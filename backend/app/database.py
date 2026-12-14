@@ -1,5 +1,6 @@
 """Asynchronous MongoDB connection manager targeting the mongos router."""
 
+import logging
 from typing import Optional
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.collection import AsyncCollection
@@ -7,6 +8,7 @@ from pymongo.errors import PyMongoError
 
 from app.config import COLLECTION_NAME, DATABASE_NAME, MONGODB_URI
 
+logger = logging.getLogger(__name__)
 _client: Optional[AsyncMongoClient] = None
 
 
@@ -16,9 +18,9 @@ async def connect_db() -> None:
     if _client is None:
         _client = AsyncMongoClient(
             MONGODB_URI,
-            serverSelectionTimeoutMS=3000,
-            connectTimeoutMS=3000,
-            socketTimeoutMS=5000,
+            serverSelectionTimeoutMS=10000,
+            connectTimeoutMS=10000,
+            socketTimeoutMS=15000,
         )
 
 
@@ -44,6 +46,7 @@ async def ping_db() -> bool:
     try:
         await _client.admin.command("ping")
         return True
-    except PyMongoError:
+    except PyMongoError as exc:
+        logger.warning("MongoDB ping failed: %s", exc)
         return False
 
