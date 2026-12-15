@@ -7,6 +7,11 @@ from typing import Any, Optional
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection, AsyncIOMotorDatabase
 
+try:
+    from .auth import hash_password, normalize_email
+except ImportError:
+    from auth import hash_password, normalize_email
+
 logger = logging.getLogger(__name__)
 
 # Load backend/.env if present (local development)
@@ -254,10 +259,20 @@ SEED_STUDENTS: list[dict[str, Any]] = [
 ]
 
 
-def serialize_student(doc: dict[str, Any]) -> dict[str, Any]:
-    """Convert a MongoDB document into an API-ready dictionary."""
+def serialize_student(doc: dict[str, Any], include_hidden_repos: bool = False) -> dict[str, Any]:
+    """Convert a MongoDB student document into an API-ready dictionary."""
+    show_github_repos = bool(doc.get("show_github_repos", False))
+    raw_repos = doc.get("github_repos", [])
+    if include_hidden_repos:
+        exposed_repos = raw_repos
+    elif show_github_repos:
+        exposed_repos = [repo for repo in raw_repos if repo.get("visible", True)]
+    else:
+        exposed_repos = []
+
     return {
         "id": str(doc["_id"]),
+        "owner_user_id": doc.get("owner_user_id"),
         "name": doc["name"],
         "email": doc["email"],
         "major": doc["major"],
@@ -267,10 +282,39 @@ def serialize_student(doc: dict[str, Any]) -> dict[str, Any]:
         "github_url": doc.get("github_url"),
         "linkedin_url": doc.get("linkedin_url"),
         "portfolio_url": doc.get("portfolio_url"),
+        "show_github_repos": show_github_repos,
+        "github_repos": exposed_repos,
         "skills": doc.get("skills", []),
         "projects": doc.get("projects", []),
         "certifications": doc.get("certifications", []),
+        "reviews": doc.get("reviews", []),
         "created_at": doc.get("created_at", ""),
+    }
+
+
+def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
+    """Convert a MongoDB user document into an API-ready dictionary."""
+    return {
+        "id": str(doc["_id"]),
+        "name": doc["name"],
+        "email": doc["email"],
+        "role": doc["role"],
+    }
+
+
+def serialize_deletion_log(doc: dict[str, Any]) -> dict[str, Any]:
+    """Convert a MongoDB deletion log document into an API-ready dictionary."""
+    return {
+        "id": str(doc["_id"]),
+        "student_id": doc["student_id"],
+        "owner_user_id": doc.get("owner_user_id"),
+        "student_name": doc["student_name"],
+        "student_email": doc["student_email"],
+        "deleted_by_id": doc["deleted_by_id"],
+        "deleted_by_name": doc["deleted_by_name"],
+        "reason": doc["reason"],
+        "prior_reviews_count": int(doc.get("prior_reviews_count", 0)),
+        "deleted_at": doc.get("deleted_at", ""),
     }
 
 
@@ -287,6 +331,11 @@ async def connect_db() -> None:
     _client = AsyncIOMotorClient(uri, serverSelectionTimeoutMS=5000)
     _database = _client[db_name]
     await seed_if_empty(_database["students"])
+    try:
+        await _database["users"].create_index("email", unique=True)
+    except Exception as exc:
+        logger.warning("Could not ensure unique index on users.email: %s", exc)
+    await seed_admin_if_missing(_database["users"])
 
 
 async def close_db() -> None:
@@ -308,6 +357,20 @@ def get_students_collection() -> AsyncIOMotorCollection:
     if _database is None:
         raise RuntimeError("Database is not connected. Set MONGODB_URI in backend/.env.")
     return _database["students"]
+
+
+def get_users_collection() -> AsyncIOMotorCollection:
+    """Return the `users` collection or raise if DB is unconfigured."""
+    if _database is None:
+        raise RuntimeError("Database is not connected. Set MONGODB_URI in backend/.env.")
+    return _database["users"]
+
+
+def get_deletion_logs_collection() -> AsyncIOMotorCollection:
+    """Return the `deletion_logs` collection or raise if DB is unconfigured."""
+    if _database is None:
+        raise RuntimeError("Database is not connected. Set MONGODB_URI in backend/.env.")
+    return _database["deletion_logs"]
 
 
 async def ping_db() -> bool:
@@ -339,4 +402,26 @@ async def seed_if_empty(collection: Any) -> int:
     if docs:
         await collection.insert_many(docs)
     return len(docs)
+
+
+async def seed_admin_if_missing(users_collection: Any) -> bool:
+    """Ensure a default admin account exists from environment configuration."""
+    admin_email = normalize_email(os.getenv("ADMIN_EMAIL", "shaeel"))
+    admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
+    admin_name = os.getenv("ADMIN_NAME", "Portfolio Admin").strip() or "Portfolio Admin"
+
+    existing = await users_collection.find_one({"email": admin_email})
+    if existing is not None:
+        return False
+
+    await users_collection.insert_one(
+        {
+            "name": admin_name,
+            "email": admin_email,
+            "password_hash": hash_password(admin_password),
+            "role": "admin",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    return True
 

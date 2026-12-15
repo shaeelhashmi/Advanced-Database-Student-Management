@@ -41,12 +41,25 @@ Full-stack **Students Skill Portfolio** web application featuring a multi-studen
 ## REST API Endpoints
 
 - `GET /api/health` — Database connectivity check
+- `POST /api/auth/register` — Register a student account (returns JWT)
+- `POST /api/auth/login` — Sign in as student or admin (returns JWT)
+- `GET /api/auth/me` — Current user profile, portfolio ID, and deletion notice
+- `GET /api/me/portfolio` — Authenticated student's portfolio (includes hidden GitHub repos)
+- `GET /api/github/repos?github_url=...` — Fetch public GitHub repositories for a student
 - `GET /api/students` — List/filter students (`q`, `skill`, `category`, `min_proficiency`, `year`)
 - `GET /api/students/{student_id}` — Get a single student portfolio
-- `POST /api/students` — Create a new student portfolio
-- `PUT /api/students/{student_id}` — Update an existing student portfolio
-- `DELETE /api/students/{student_id}` — Delete a student portfolio
-- `GET /api/stats` — Cohort skill distribution, averages, and top skills
+- `POST /api/students` — Create the signed-in student's portfolio
+- `PUT /api/students/{student_id}` — Update the signed-in student's own portfolio
+- `DELETE /api/students/{student_id}` — Admin-only deletion with required review/reason (`{"reason": "..."}`)
+- `POST /api/students/{student_id}/reviews` — Admin-only add review
+- `DELETE /api/students/{student_id}/reviews/{review_id}` — Admin-only remove review
+- `GET /api/admin/deletion-logs` — Admin-only deletion audit log
+
+## Default Admin & Auth Environment Variables
+
+- `JWT_SECRET` — Secret key for signing HS256 JWTs
+- `ADMIN_EMAIL` (default: `shaeel`) & `ADMIN_PASSWORD` (default: `admin123`) — Seeded admin account on startup
+- `GITHUB_TOKEN` (optional) — Personal access token to increase GitHub public API rate limits
 
 ## Running Tests
 

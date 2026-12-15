@@ -35,9 +35,21 @@
           <span id="theme-label">Dark</span>
         </button>
 
-        <button id="add-student-btn" class="btn btn-primary" type="button">
-          + Add Student
-        </button>
+        <div id="auth-controls" class="auth-controls">
+          <button id="open-login-btn" class="btn btn-ghost" type="button">Sign In</button>
+          <button id="open-register-btn" class="btn btn-primary" type="button">Create Account</button>
+
+          <div id="user-controls" class="user-controls hidden">
+            <span id="user-role-badge" class="role-badge"></span>
+            <button id="student-portfolio-btn" class="btn btn-primary hidden" type="button">
+              + Create My Portfolio
+            </button>
+            <button id="admin-logs-btn" class="btn btn-ghost hidden" type="button">
+              Deletion Log
+            </button>
+            <button id="logout-btn" class="btn btn-ghost" type="button">Log Out</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -47,6 +59,17 @@
         <span id="api-banner-msg">Start the FastAPI server or check your Render API URL in <code>frontend/config.js</code>.</span>
       </div>
       <button id="retry-connect-btn" class="btn btn-sm btn-ghost" type="button">Retry</button>
+    </div>
+
+    <div id="deletion-notice-banner" class="warning-banner hidden no-print" role="status">
+      <div>
+        <strong>Previous portfolio removed by Admin:</strong>
+        <span id="deletion-notice-text"></span>
+      </div>
+      <div class="warning-banner-actions">
+        <button id="notice-recreate-btn" class="btn btn-sm btn-primary" type="button">Create New Portfolio</button>
+        <button id="notice-dismiss-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Dismiss notice">✕</button>
+      </div>
     </div>
 
     <main class="main-content">
@@ -189,8 +212,8 @@
           <button id="print-profile-btn" class="btn btn-sm btn-ghost" type="button">Print / PDF</button>
         </div>
         <div class="modal-toolbar-right">
-          <button id="detail-edit-btn" class="btn btn-sm btn-ghost" type="button">Edit portfolio</button>
-          <button id="detail-delete-btn" class="btn btn-sm btn-danger" type="button">Delete portfolio</button>
+          <button id="detail-edit-btn" class="btn btn-sm btn-ghost hidden" type="button">Edit portfolio</button>
+          <button id="detail-delete-btn" class="btn btn-sm btn-danger hidden" type="button">Delete with Review</button>
           <button id="detail-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close detail modal">✕ <kbd class="kbd-hint">Esc</kbd></button>
         </div>
       </div>
@@ -251,7 +274,10 @@
           <div class="form-grid-3">
             <div class="field-wrap">
               <label for="f-github">GitHub URL</label>
-              <input id="f-github" type="url" placeholder="https://github.com/..." />
+              <div class="input-with-btn">
+                <input id="f-github" type="url" placeholder="https://github.com/username" />
+                <button id="fetch-github-btn" class="btn btn-sm btn-ghost" type="button">Fetch Repos</button>
+              </div>
             </div>
             <div class="field-wrap">
               <label for="f-linkedin">LinkedIn URL</label>
@@ -262,6 +288,34 @@
               <input id="f-portfolio" type="url" placeholder="https://..." />
             </div>
           </div>
+        </div>
+
+        <div class="form-section github-sync-box">
+          <div class="section-row-head">
+            <h3>Public GitHub Repositories</h3>
+            <span id="github-fetch-status" class="card-caption">Public repositories only</span>
+          </div>
+
+          <div id="github-prompt-banner" class="github-prompt-banner hidden">
+            <span>Display your public GitHub repositories on your portfolio?</span>
+            <div class="github-prompt-actions">
+              <button id="github-prompt-yes" class="btn btn-sm btn-primary" type="button">Yes, Fetch Public Repos</button>
+              <button id="github-prompt-no" class="btn btn-sm btn-ghost" type="button">No, Keep Hidden</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row" for="f-show-github">
+            <input id="f-show-github" type="checkbox" />
+            <span>Display selected public GitHub repositories on my portfolio</span>
+          </label>
+
+          <div id="github-bulk-actions" class="github-bulk-actions hidden">
+            <button id="gh-select-all" class="btn btn-sm btn-ghost" type="button">Select All</button>
+            <button id="gh-select-none" class="btn btn-sm btn-ghost" type="button">Select None</button>
+            <button id="gh-select-original" class="btn btn-sm btn-ghost" type="button">Original Only</button>
+          </div>
+
+          <div id="github-repos-list" class="github-repos-list"></div>
         </div>
 
         <div class="form-section">
@@ -293,6 +347,98 @@
           <button id="form-submit-btn" class="btn btn-primary" type="submit">Save portfolio</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Auth Modal (Sign In / Student Sign Up) -->
+  <div id="auth-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-panel auth-panel">
+      <div class="modal-header">
+        <h2 id="auth-modal-title">Account Access</h2>
+        <button id="auth-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close auth modal">✕</button>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="tab-login" type="button" class="auth-tab active" role="tab" aria-selected="true">Sign In</button>
+        <button id="tab-register" type="button" class="auth-tab" role="tab" aria-selected="false">Student Sign Up</button>
+      </div>
+
+      <p id="auth-error" class="auth-error hidden" role="alert"></p>
+
+      <form id="login-form" class="student-form">
+        <div class="field-wrap">
+          <label for="login-email">Email or Username</label>
+          <input id="login-email" type="text" required placeholder="student@university.edu or shaeel" />
+        </div>
+        <div class="field-wrap">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" required placeholder="Enter your password" />
+        </div>
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary">Sign In</button>
+        </div>
+      </form>
+
+      <form id="register-form" class="student-form hidden">
+        <div class="field-wrap">
+          <label for="reg-name">Full Name</label>
+          <input id="reg-name" type="text" required maxlength="120" placeholder="e.g. Aisha Khan" />
+        </div>
+        <div class="field-wrap">
+          <label for="reg-email">University Email</label>
+          <input id="reg-email" type="email" required maxlength="160" placeholder="aisha@university.edu" />
+        </div>
+        <div class="field-wrap">
+          <label for="reg-password">Password (min 8 characters)</label>
+          <input id="reg-password" type="password" required minlength="8" maxlength="128" placeholder="Create a strong password" />
+        </div>
+        <div class="field-wrap">
+          <label for="reg-confirm">Confirm Password</label>
+          <input id="reg-confirm" type="password" required minlength="8" maxlength="128" placeholder="Re-enter password" />
+        </div>
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary">Create Student Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Delete with Required Review Modal -->
+  <div id="delete-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+    <div class="modal-panel auth-panel">
+      <div class="modal-header">
+        <h2 id="delete-modal-title">Delete Portfolio with Review</h2>
+        <button id="delete-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close delete modal">✕</button>
+      </div>
+      <form id="delete-confirm-form" class="student-form">
+        <p id="delete-target-info" class="serif-note"></p>
+        <div class="field-wrap">
+          <label for="delete-reason-input">Deletion Review / Reason * (min 5 characters)</label>
+          <textarea
+            id="delete-reason-input"
+            rows="4"
+            required
+            minlength="5"
+            maxlength="1000"
+            placeholder="Explain why this portfolio is being removed (visible to the student and recorded in the audit log)..."
+          ></textarea>
+        </div>
+        <div class="form-footer">
+          <button id="delete-cancel-btn" class="btn btn-ghost" type="button">Cancel</button>
+          <button type="submit" class="btn btn-danger">Submit Review &amp; Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Deletion Log Modal -->
+  <div id="deletion-log-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="deletion-log-title">
+    <div class="modal-panel form-panel">
+      <div class="modal-header">
+        <h2 id="deletion-log-title">Portfolio Deletion Audit Log</h2>
+        <button id="deletion-log-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close deletion log">✕</button>
+      </div>
+      <div id="deletion-log-body" class="deletion-log-body"></div>
     </div>
   </div>
 

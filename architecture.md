@@ -87,11 +87,19 @@ Each student portfolio is stored as a self-contained document with embedded skil
 | :--- | :--- | :--- |
 | `GET` | `/` | Service metadata and links to `/api/health` and `/docs` |
 | `GET` | `/api/health` | Verifies MongoDB Atlas connectivity (`ping`) |
+| `POST` | `/api/auth/register` | Registers a new student account and returns a JWT |
+| `POST` | `/api/auth/login` | Authenticates student or admin and returns a JWT |
+| `GET` | `/api/auth/me` | Returns authenticated user, `portfolio_id`, and any deletion notice |
+| `GET` | `/api/me/portfolio` | Student-only: returns own portfolio including hidden GitHub repos |
+| `GET` | `/api/github/repos` | Student-only: fetches public GitHub repositories (`private == false`) |
 | `GET` | `/api/students` | Lists/filters students (`q`, `skill`, `category`, `min_proficiency`, `year`) |
 | `GET` | `/api/students/{student_id}` | Returns a single student portfolio (`400` invalid ID, `404` missing) |
-| `POST` | `/api/students` | Creates a new student portfolio (`201 Created`) |
-| `PUT` | `/api/students/{student_id}` | Replaces/updates an existing student portfolio while preserving `created_at` |
-| `DELETE` | `/api/students/{student_id}` | Deletes a student portfolio |
+| `POST` | `/api/students` | Student-only: creates own portfolio (`409` if already exists) |
+| `PUT` | `/api/students/{student_id}` | Student-only: updates own portfolio while preserving `reviews` |
+| `DELETE` | `/api/students/{student_id}` | Admin-only: deletes portfolio with required `reason` logged to `deletion_logs` |
+| `POST` | `/api/students/{student_id}/reviews` | Admin-only: adds a 1–5 star review & comment |
+| `DELETE` | `/api/students/{student_id}/reviews/{review_id}` | Admin-only: removes a review |
+| `GET` | `/api/admin/deletion-logs` | Admin-only: lists portfolio deletion audit records |
 | `GET` | `/api/stats` | Computes cohort totals, average proficiency, category distribution, and top skills |
 
 ## 4. Frontend Architecture (`frontend/`)

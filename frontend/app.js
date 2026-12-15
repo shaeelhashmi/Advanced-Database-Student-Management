@@ -4,12 +4,20 @@
   const API_BASE = (window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) || "http://localhost:8000";
   const CATEGORIES = ["Frontend", "Backend", "Data & AI", "DevOps", "Design", "Mobile"];
 
+  const TOKEN_KEY = "skillfolio_token";
+
   const state = {
     students: [],
     selectedSkill: "",
     activeStudent: null,
     debounceTimer: null,
     lastFocused: null,
+    user: null,
+    token: localStorage.getItem(TOKEN_KEY) || "",
+    formGithubRepos: [],
+    pendingDeleteStudent: null,
+    githubPromptDismissedFor: "",
+    noticeDismissed: false,
   };
 
   // DOM helpers
@@ -70,9 +78,31 @@
   }
 
   // API client
+  function setAuthToken(token) {
+    state.token = token || "";
+    if (state.token) {
+      localStorage.setItem(TOKEN_KEY, state.token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  }
+
+  function clearSession() {
+    setAuthToken("");
+    state.user = null;
+    state.noticeDismissed = false;
+    renderAuthUI();
+    renderStudents(state.students);
+  }
+
   async function apiFetch(path, options = {}) {
+    const authHeaders = state.token ? { Authorization: `Bearer ${state.token}` } : {};
     const response = await fetch(`${API_BASE}${path}`, {
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+        ...(options.headers || {}),
+      },
       ...options,
     });
     if (!response.ok) {
@@ -83,9 +113,60 @@
       } catch (_) {
         // ignore JSON parse failure
       }
+      if (response.status === 401 && state.token && !path.startsWith("/api/auth/login")) {
+        clearSession();
+      }
       throw new Error(detail);
     }
     return response.json();
+  }
+
+  function formatDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  function renderAuthUI() {
+    const isLoggedIn = Boolean(state.user);
+    $("open-login-btn").classList.toggle("hidden", isLoggedIn);
+    $("open-register-btn").classList.toggle("hidden", isLoggedIn);
+    $("user-controls").classList.toggle("hidden", !isLoggedIn);
+
+    const noticeBanner = $("deletion-notice-banner");
+    if (!isLoggedIn) {
+      noticeBanner.classList.add("hidden");
+      return;
+    }
+
+    const badge = $("user-role-badge");
+    const isAdmin = state.user.role === "admin";
+    badge.textContent = `${isAdmin ? "Admin" : "Student"}: ${state.user.name}`;
+    badge.classList.toggle("role-badge-admin", isAdmin);
+
+    const portfolioBtn = $("student-portfolio-btn");
+    const adminLogsBtn = $("admin-logs-btn");
+
+    if (isAdmin) {
+      portfolioBtn.classList.add("hidden");
+      adminLogsBtn.classList.remove("hidden");
+      noticeBanner.classList.add("hidden");
+    } else {
+      adminLogsBtn.classList.add("hidden");
+      portfolioBtn.classList.remove("hidden");
+      portfolioBtn.textContent = state.user.portfolio_id
+        ? "Edit My Portfolio"
+        : "+ Create My Portfolio";
+
+      const notice = state.user.deletion_notice;
+      if (!state.user.portfolio_id && notice && !state.noticeDismissed) {
+        $("deletion-notice-text").textContent = `"${notice.reason}" — by ${notice.deleted_by_name} (${formatDate(notice.deleted_at)})`;
+        noticeBanner.classList.remove("hidden");
+      } else {
+        noticeBanner.classList.add("hidden");
+      }
+    }
   }
 
   function setConnectionStatus(online, text) {
@@ -208,8 +289,12 @@
     }
 
     empty.classList.add("hidden");
+    const isStudent = state.user?.role === "student";
+    const isAdmin = state.user?.role === "admin";
+
     grid.innerHTML = students
       .map((student) => {
+        const isOwner = Boolean(isStudent && student.owner_user_id && student.owner_user_id === state.user.id);
         const sortedSkills = [...(student.skills || [])].sort(
           (a, b) => b.proficiency - a.proficiency
         );
@@ -230,6 +315,18 @@
             ? `<span class="skill-chip skill-chip-more">+${extraCount} more</span>`
             : "");
 
+        const visibleGithubCount = student.show_github_repos
+          ? (student.github_repos || []).filter((r) => r.visible !== false).length
+          : 0;
+        const totalProjectsCount = (student.projects || []).length + visibleGithubCount;
+
+        const reviews = student.reviews || [];
+        const reviewBadge = reviews.length
+          ? `<span class="review-summary-badge">★ ${(
+              reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviews.length
+            ).toFixed(1)} (${reviews.length})</span>`
+          : "";
+
         return `
           <article class="bento-card student-card" data-id="${escapeHtml(student.id)}">
             <div class="student-card-head">
@@ -237,7 +334,10 @@
                 ${escapeHtml(getInitials(student.name))}
               </div>
               <div>
-                <h3 class="student-name">${escapeHtml(student.name)}</h3>
+                <h3 class="student-name">
+                  ${escapeHtml(student.name)}
+                  ${isOwner ? `<span class="owner-badge">My Portfolio</span>` : ""}
+                </h3>
                 <p class="student-subtitle">${escapeHtml(student.major)} · ${escapeHtml(student.year)}</p>
               </div>
             </div>
@@ -247,20 +347,25 @@
             <div class="skill-chips">${skillChips}</div>
 
             <div class="student-card-meta">
-              <span>${(student.skills || []).length} skills · ${(student.projects || []).length} projects</span>
-              <span>${(student.certifications || []).length} certs</span>
+              <span>${(student.skills || []).length} skills · ${totalProjectsCount} projects</span>
+              <span>${reviewBadge || `${(student.certifications || []).length} certs`}</span>
             </div>
 
             <div class="student-card-actions">
               <button type="button" class="btn btn-sm btn-primary btn-view" data-action="view" data-id="${escapeHtml(student.id)}">
                 View Portfolio
               </button>
-              <button type="button" class="btn btn-sm btn-ghost" data-action="edit" data-id="${escapeHtml(student.id)}">
-                Edit
-              </button>
-              <button type="button" class="btn btn-sm btn-danger" data-action="delete" data-id="${escapeHtml(student.id)}">
-                Delete
-              </button>
+              ${
+                isOwner
+                  ? `<button type="button" class="btn btn-sm btn-ghost" data-action="edit" data-id="${escapeHtml(student.id)}">Edit</button>`
+                  : ""
+              }
+              ${
+                isAdmin
+                  ? `<button type="button" class="btn btn-sm btn-ghost" data-action="review" data-id="${escapeHtml(student.id)}">Review</button>
+                     <button type="button" class="btn btn-sm btn-danger" data-action="delete" data-id="${escapeHtml(student.id)}">Delete</button>`
+                  : ""
+              }
             </div>
           </article>
         `;
@@ -273,9 +378,9 @@
         const action = btn.getAttribute("data-action");
         const student = state.students.find((s) => s.id === id);
         if (!student) return;
-        if (action === "view") openDetailModal(student);
+        if (action === "view" || action === "review") openDetailModal(student);
         if (action === "edit") openFormModal(student);
-        if (action === "delete") handleDeleteStudent(student);
+        if (action === "delete") openDeleteModal(student);
       });
     });
   }
@@ -378,26 +483,63 @@
           .join("")
       : `<p class="card-caption">No skills listed.</p>`;
 
-    const projectsHtml = (student.projects || []).length
-      ? student.projects
-          .map((p) => {
-            const safeUrl = sanitizeUrl(p.url);
-            return `
-              <article class="project-card">
-                <h4>${escapeHtml(p.title)}</h4>
-                <p>${escapeHtml(p.description)}</p>
-                <div class="tech-tags">
-                  ${(p.tech_stack || []).map((t) => `<span class="tech-tag">${escapeHtml(t)}</span>`).join("")}
-                </div>
-                ${
-                  safeUrl
-                    ? `<a class="link-pill" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">View Project ↗</a>`
-                    : ""
-                }
-              </article>
-            `;
-          })
-          .join("")
+    const isOwner = Boolean(
+      state.user?.role === "student" &&
+        student.owner_user_id &&
+        student.owner_user_id === state.user.id
+    );
+    const isAdmin = state.user?.role === "admin";
+    $("detail-edit-btn").classList.toggle("hidden", !isOwner);
+    $("detail-delete-btn").classList.toggle("hidden", !isAdmin);
+
+    const visibleGithubRepos = student.show_github_repos
+      ? (student.github_repos || []).filter((r) => r.visible !== false)
+      : [];
+
+    const manualProjectsHtml = (student.projects || []).map((p) => {
+      const safeUrl = sanitizeUrl(p.url);
+      return `
+        <article class="project-card">
+          <h4>${escapeHtml(p.title)}</h4>
+          <p>${escapeHtml(p.description)}</p>
+          <div class="tech-tags">
+            ${(p.tech_stack || []).map((t) => `<span class="tech-tag">${escapeHtml(t)}</span>`).join("")}
+          </div>
+          ${
+            safeUrl
+              ? `<a class="link-pill" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">View Project ↗</a>`
+              : ""
+          }
+        </article>
+      `;
+    });
+
+    const githubProjectsHtml = visibleGithubRepos.map((repo) => {
+      const safeUrl = sanitizeUrl(repo.url);
+      const tags = [repo.language, ...(repo.topics || [])].filter(Boolean).slice(0, 5);
+      return `
+        <article class="project-card">
+          <div class="github-repo-title-row">
+            <h4>${escapeHtml(repo.name)}</h4>
+            <span class="github-badge">GitHub Public</span>
+            ${repo.stars ? `<span class="repo-stars">★ ${Number(repo.stars)}</span>` : ""}
+          </div>
+          <p>${escapeHtml(repo.description || "Public GitHub repository")}</p>
+          <div class="tech-tags">
+            ${tags.map((t) => `<span class="tech-tag">${escapeHtml(t)}</span>`).join("")}
+          </div>
+          ${
+            safeUrl
+              ? `<a class="link-pill" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">View Repo ↗</a>`
+              : ""
+          }
+        </article>
+      `;
+    });
+
+    const allProjectCards = [...manualProjectsHtml, ...githubProjectsHtml];
+    const projectsHtml = allProjectCards.length
+      ? allProjectCards.join("")
       : `<p class="card-caption">No projects added yet.</p>`;
 
     const certsHtml = (student.certifications || []).length
@@ -413,6 +555,58 @@
           )
           .join("")
       : `<p class="card-caption">No certifications listed.</p>`;
+
+    const reviews = student.reviews || [];
+    const reviewsListHtml = reviews.length
+      ? reviews
+          .map(
+            (rev) => `
+            <article class="review-card">
+              <div class="review-card-head">
+                <div>
+                  <span class="review-rating">${"★".repeat(Number(rev.rating || 0))}${"☆".repeat(Math.max(0, 5 - Number(rev.rating || 0)))}</span>
+                  <strong> ${escapeHtml(rev.reviewer_name)}</strong>
+                  <span class="card-caption">· ${escapeHtml(formatDate(rev.created_at))}</span>
+                </div>
+                ${
+                  isAdmin
+                    ? `<button type="button" class="btn btn-sm btn-danger delete-review-btn" data-review-id="${escapeHtml(rev.id)}">Remove</button>`
+                    : ""
+                }
+              </div>
+              <p style="margin:0;">${escapeHtml(rev.comment)}</p>
+            </article>
+          `
+          )
+          .join("")
+      : `<p class="card-caption">No admin reviews yet.</p>`;
+
+    const adminReviewFormHtml = isAdmin
+      ? `
+        <form id="admin-review-form" class="admin-review-form no-print">
+          <h4>Add Admin Review</h4>
+          <div class="form-grid-2">
+            <div class="field-wrap">
+              <label for="review-rating">Rating</label>
+              <select id="review-rating" required>
+                <option value="5">5 ★ — Outstanding</option>
+                <option value="4">4 ★ — Strong</option>
+                <option value="3">3 ★ — Satisfactory</option>
+                <option value="2">2 ★ — Needs Improvement</option>
+                <option value="1">1 ★ — Critical Issues</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-wrap">
+            <label for="review-comment">Review Feedback *</label>
+            <textarea id="review-comment" rows="2" required minlength="3" maxlength="1000" placeholder="Write constructive feedback on this student's portfolio..."></textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn btn-sm btn-primary">Post Review</button>
+          </div>
+        </form>
+      `
+      : "";
 
     $("detail-body").innerHTML = `
       <div class="detail-hero">
@@ -443,7 +637,7 @@
       </div>
 
       <section>
-        <h3 style="margin-bottom:10px;">Projects</h3>
+        <h3 style="margin-bottom:10px;">Projects &amp; Public GitHub Repositories</h3>
         <div class="projects-grid">${projectsHtml}</div>
       </section>
 
@@ -451,7 +645,24 @@
         <h3 style="margin-bottom:10px;">Certifications</h3>
         <div class="certs-grid">${certsHtml}</div>
       </section>
+
+      <section class="reviews-section">
+        <h3>Admin Reviews (${reviews.length})</h3>
+        <div class="reviews-list">${reviewsListHtml}</div>
+        ${adminReviewFormHtml}
+      </section>
     `;
+
+    if (isAdmin) {
+      $("admin-review-form")?.addEventListener("submit", handleAddReview);
+      $("detail-body")
+        .querySelectorAll(".delete-review-btn")
+        .forEach((btn) => {
+          btn.addEventListener("click", () =>
+            handleDeleteReview(student.id, btn.getAttribute("data-review-id"))
+          );
+        });
+    }
 
     state.lastFocused = document.activeElement;
     document.querySelector(".app-shell")?.setAttribute("inert", "");
@@ -554,35 +765,157 @@
     $("certs-rows").appendChild(row);
   }
 
-  function openFormModal(student = null) {
+  function renderGithubReposList() {
+    const container = $("github-repos-list");
+    const bulkActions = $("github-bulk-actions");
+    const repos = state.formGithubRepos || [];
+
+    if (!repos.length) {
+      bulkActions.classList.add("hidden");
+      container.innerHTML = `<p class="card-caption">No public GitHub repositories loaded yet.</p>`;
+      return;
+    }
+
+    bulkActions.classList.remove("hidden");
+    const visibleCount = repos.filter((r) => r.visible !== false).length;
+    $("github-fetch-status").textContent = `${visibleCount} of ${repos.length} public repos selected`;
+
+    container.innerHTML = repos
+      .map(
+        (repo, idx) => `
+        <label class="github-repo-item">
+          <input type="checkbox" data-repo-index="${idx}" ${repo.visible !== false ? "checked" : ""} />
+          <div class="github-repo-info">
+            <div class="github-repo-title-row">
+              <span>${escapeHtml(repo.name)}</span>
+              ${repo.language ? `<span class="tech-tag">${escapeHtml(repo.language)}</span>` : ""}
+              ${repo.is_fork ? `<span class="github-badge">Fork</span>` : ""}
+              ${repo.stars ? `<span class="repo-stars">★ ${Number(repo.stars)}</span>` : ""}
+            </div>
+            <div class="github-repo-meta">${escapeHtml(repo.description || "No description provided.")}</div>
+          </div>
+        </label>
+      `
+      )
+      .join("");
+
+    container.querySelectorAll('input[type="checkbox"][data-repo-index]').forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const index = Number(cb.getAttribute("data-repo-index"));
+        if (state.formGithubRepos[index]) {
+          state.formGithubRepos[index].visible = cb.checked;
+        }
+        const count = state.formGithubRepos.filter((r) => r.visible !== false).length;
+        $("github-fetch-status").textContent = `${count} of ${state.formGithubRepos.length} public repos selected`;
+      });
+    });
+  }
+
+  function maybeShowGithubPrompt() {
+    const val = $("f-github").value.trim();
+    const banner = $("github-prompt-banner");
+    const looksLikeGithub = /github\.com\/[A-Za-z0-9-]+/i.test(val);
+    if (
+      looksLikeGithub &&
+      !state.formGithubRepos.length &&
+      state.githubPromptDismissedFor !== val
+    ) {
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  async function handleFetchGithubRepos() {
+    const githubUrl = $("f-github").value.trim();
+    if (!githubUrl) {
+      showToast("Enter your GitHub profile URL first.");
+      $("f-github").focus();
+      return;
+    }
+
+    $("fetch-github-btn").disabled = true;
+    $("github-fetch-status").textContent = "Fetching public repositories...";
+    $("github-prompt-banner").classList.add("hidden");
+
+    try {
+      const fetched = await apiFetch(
+        `/api/github/repos?github_url=${encodeURIComponent(githubUrl)}`
+      );
+      const prevById = new Map((state.formGithubRepos || []).map((r) => [r.repo_id, r.visible]));
+      state.formGithubRepos = fetched.map((repo) => ({
+        ...repo,
+        visible: prevById.has(repo.repo_id) ? prevById.get(repo.repo_id) : repo.visible,
+      }));
+      if (fetched.length && !$("f-show-github").checked) {
+        $("f-show-github").checked = true;
+      }
+      if (!fetched.length) {
+        $("github-fetch-status").textContent = "No public repositories found.";
+      }
+      renderGithubReposList();
+      showToast(`Loaded ${fetched.length} public GitHub repositories`);
+    } catch (err) {
+      $("github-fetch-status").textContent = err.message;
+      showToast(err.message);
+    } finally {
+      $("fetch-github-btn").disabled = false;
+    }
+  }
+
+  async function openFormModal(student = null) {
+    if (!state.user || state.user.role !== "student") {
+      openAuthModal("register");
+      return;
+    }
+
+    let targetStudent = student;
+    if (targetStudent) {
+      try {
+        targetStudent = await apiFetch("/api/me/portfolio");
+      } catch (_) {
+        // fallback to passed student object
+      }
+    }
+
     $("student-form").reset();
     $("skills-rows").innerHTML = "";
     $("projects-rows").innerHTML = "";
     $("certs-rows").innerHTML = "";
+    state.formGithubRepos = [];
+    state.githubPromptDismissedFor = "";
+    $("github-prompt-banner").classList.add("hidden");
+    $("github-fetch-status").textContent = "Public repositories only";
 
-    if (student) {
-      $("form-modal-title").textContent = `Edit ${student.name}`;
-      $("student-id").value = student.id;
-      $("f-name").value = student.name;
-      $("f-email").value = student.email;
-      $("f-major").value = student.major;
-      $("f-year").value = student.year;
-      $("f-bio").value = student.bio;
-      $("f-color").value = student.avatar_color || "#4f46e5";
-      $("f-github").value = student.github_url || "";
-      $("f-linkedin").value = student.linkedin_url || "";
-      $("f-portfolio").value = student.portfolio_url || "";
+    if (targetStudent) {
+      $("form-modal-title").textContent = `Edit ${targetStudent.name}`;
+      $("student-id").value = targetStudent.id;
+      $("f-name").value = targetStudent.name;
+      $("f-email").value = targetStudent.email;
+      $("f-major").value = targetStudent.major;
+      $("f-year").value = targetStudent.year;
+      $("f-bio").value = targetStudent.bio;
+      $("f-color").value = targetStudent.avatar_color || "#4f46e5";
+      $("f-github").value = targetStudent.github_url || "";
+      $("f-linkedin").value = targetStudent.linkedin_url || "";
+      $("f-portfolio").value = targetStudent.portfolio_url || "";
+      $("f-show-github").checked = Boolean(targetStudent.show_github_repos);
+      state.formGithubRepos = (targetStudent.github_repos || []).map((r) => ({ ...r }));
 
-      (student.skills || []).forEach(addSkillRow);
-      (student.projects || []).forEach(addProjectRow);
-      (student.certifications || []).forEach(addCertRow);
+      (targetStudent.skills || []).forEach(addSkillRow);
+      (targetStudent.projects || []).forEach(addProjectRow);
+      (targetStudent.certifications || []).forEach(addCertRow);
     } else {
-      $("form-modal-title").textContent = "Add Student Portfolio";
+      $("form-modal-title").textContent = "Create My Portfolio";
       $("student-id").value = "";
+      $("f-name").value = state.user.name || "";
+      $("f-email").value = state.user.email || "";
       $("f-color").value = "#4f46e5";
+      $("f-show-github").checked = false;
       addSkillRow();
     }
 
+    renderGithubReposList();
     state.lastFocused = document.activeElement;
     document.querySelector(".app-shell")?.setAttribute("inert", "");
     $("form-modal").classList.remove("hidden");
@@ -632,6 +965,8 @@
       github_url: $("f-github").value.trim() || null,
       linkedin_url: $("f-linkedin").value.trim() || null,
       portfolio_url: $("f-portfolio").value.trim() || null,
+      show_github_repos: $("f-show-github").checked,
+      github_repos: state.formGithubRepos || [],
       skills,
       projects,
       certifications,
@@ -689,7 +1024,12 @@
           method: "POST",
           body: JSON.stringify(payload),
         });
-        showToast(`Added ${created.name}`);
+        if (state.user) {
+          state.user.portfolio_id = created.id;
+          state.user.deletion_notice = null;
+          renderAuthUI();
+        }
+        showToast(`Created portfolio for ${created.name}`);
       }
       closeFormModal();
       await Promise.all([loadStudents(), loadStats()]);
@@ -698,21 +1038,216 @@
     }
   }
 
-  async function handleDeleteStudent(student) {
-    const confirmed = window.confirm(
-      `Delete '${student.name}'? This permanently removes the student portfolio and cannot be undone.`
-    );
-    if (!confirmed) return;
+  // Auth modal & handlers
+  function switchAuthTab(mode) {
+    const isLogin = mode === "login";
+    $("tab-login").classList.toggle("active", isLogin);
+    $("tab-register").classList.toggle("active", !isLogin);
+    $("tab-login").setAttribute("aria-selected", isLogin ? "true" : "false");
+    $("tab-register").setAttribute("aria-selected", !isLogin ? "true" : "false");
+    $("login-form").classList.toggle("hidden", !isLogin);
+    $("register-form").classList.toggle("hidden", isLogin);
+    $("auth-error").classList.add("hidden");
+    $("auth-error").textContent = "";
+  }
+
+  function openAuthModal(mode = "login") {
+    switchAuthTab(mode);
+    $("login-form").reset();
+    $("register-form").reset();
+    state.lastFocused = document.activeElement;
+    document.querySelector(".app-shell")?.setAttribute("inert", "");
+    $("auth-modal").classList.remove("hidden");
+    $(mode === "login" ? "login-email" : "reg-name").focus();
+  }
+
+  function closeAuthModal() {
+    $("auth-modal").classList.add("hidden");
+    document.querySelector(".app-shell")?.removeAttribute("inert");
+    if (state.lastFocused && typeof state.lastFocused.focus === "function") {
+      state.lastFocused.focus();
+    }
+  }
+
+  async function handleLoginSubmit(event) {
+    event.preventDefault();
+    $("auth-error").classList.add("hidden");
+    try {
+      const res = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: $("login-email").value.trim(),
+          password: $("login-password").value,
+        }),
+      });
+      setAuthToken(res.access_token);
+      state.user = res.user;
+      state.noticeDismissed = false;
+      closeAuthModal();
+      renderAuthUI();
+      await loadStudents();
+      showToast(`Signed in as ${res.user.name}`);
+    } catch (err) {
+      $("auth-error").textContent = err.message;
+      $("auth-error").classList.remove("hidden");
+    }
+  }
+
+  async function handleRegisterSubmit(event) {
+    event.preventDefault();
+    $("auth-error").classList.add("hidden");
+    const password = $("reg-password").value;
+    const confirm = $("reg-confirm").value;
+    if (password !== confirm) {
+      $("auth-error").textContent = "Passwords do not match.";
+      $("auth-error").classList.remove("hidden");
+      return;
+    }
 
     try {
-      await apiFetch(`/api/students/${encodeURIComponent(student.id)}`, { method: "DELETE" });
-      if (state.activeStudent && state.activeStudent.id === student.id) {
+      const res = await apiFetch("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("reg-name").value.trim(),
+          email: $("reg-email").value.trim(),
+          password,
+        }),
+      });
+      setAuthToken(res.access_token);
+      state.user = res.user;
+      state.noticeDismissed = false;
+      closeAuthModal();
+      renderAuthUI();
+      await loadStudents();
+      showToast(`Welcome, ${res.user.name}! Create your portfolio.`);
+      openFormModal(null);
+    } catch (err) {
+      $("auth-error").textContent = err.message;
+      $("auth-error").classList.remove("hidden");
+    }
+  }
+
+  // Admin Delete with Required Review & Moderation Handlers
+  function openDeleteModal(student) {
+    state.pendingDeleteStudent = student;
+    $("delete-confirm-form").reset();
+    $("delete-target-info").textContent = `Removing portfolio for ${student.name} (${student.email}). A written review/reason is required and will be logged.`;
+    state.lastFocused = document.activeElement;
+    document.querySelector(".app-shell")?.setAttribute("inert", "");
+    $("delete-modal").classList.remove("hidden");
+    $("delete-reason-input").focus();
+  }
+
+  function closeDeleteModal() {
+    $("delete-modal").classList.add("hidden");
+    state.pendingDeleteStudent = null;
+    document.querySelector(".app-shell")?.removeAttribute("inert");
+    if (state.lastFocused && typeof state.lastFocused.focus === "function") {
+      state.lastFocused.focus();
+    }
+  }
+
+  async function handleConfirmDelete(event) {
+    event.preventDefault();
+    const student = state.pendingDeleteStudent;
+    if (!student) return;
+    const reason = $("delete-reason-input").value.trim();
+    if (reason.length < 5) {
+      showToast("Please provide a review/reason of at least 5 characters.");
+      return;
+    }
+
+    try {
+      await apiFetch(`/api/students/${encodeURIComponent(student.id)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ reason }),
+      });
+      const wasDetailOpen = state.activeStudent && state.activeStudent.id === student.id;
+      closeDeleteModal();
+      if (wasDetailOpen) {
         closeDetailModal();
       }
-      showToast(`Deleted ${student.name}`);
+      showToast(`Deleted ${student.name} and recorded review`);
       await Promise.all([loadStudents(), loadStats()]);
     } catch (err) {
       showToast(err.message);
+    }
+  }
+
+  async function handleAddReview(event) {
+    event.preventDefault();
+    if (!state.activeStudent) return;
+    const rating = Number($("review-rating").value);
+    const comment = $("review-comment").value.trim();
+
+    try {
+      const updated = await apiFetch(
+        `/api/students/${encodeURIComponent(state.activeStudent.id)}/reviews`,
+        {
+          method: "POST",
+          body: JSON.stringify({ rating, comment }),
+        }
+      );
+      showToast("Admin review posted");
+      openDetailModal(updated, false);
+      await loadStudents();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleDeleteReview(studentId, reviewId) {
+    try {
+      const updated = await apiFetch(
+        `/api/students/${encodeURIComponent(studentId)}/reviews/${encodeURIComponent(reviewId)}`,
+        { method: "DELETE" }
+      );
+      showToast("Review removed");
+      openDetailModal(updated, false);
+      await loadStudents();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function openDeletionLogModal() {
+    state.lastFocused = document.activeElement;
+    document.querySelector(".app-shell")?.setAttribute("inert", "");
+    $("deletion-log-modal").classList.remove("hidden");
+    $("deletion-log-body").innerHTML = `<p class="card-caption">Loading deletion audit log...</p>`;
+
+    try {
+      const logs = await apiFetch("/api/admin/deletion-logs");
+      if (!logs.length) {
+        $("deletion-log-body").innerHTML = `<p class="card-caption">No portfolios have been deleted yet.</p>`;
+        return;
+      }
+      $("deletion-log-body").innerHTML = logs
+        .map(
+          (log) => `
+          <article class="deletion-log-item">
+            <div class="deletion-log-head">
+              <span>${escapeHtml(log.student_name)} (${escapeHtml(log.student_email)})</span>
+              <span class="card-caption">${escapeHtml(formatDate(log.deleted_at))}</span>
+            </div>
+            <div class="deletion-log-meta">
+              Deleted by ${escapeHtml(log.deleted_by_name)} · Prior reviews: ${Number(log.prior_reviews_count || 0)}
+            </div>
+            <p style="margin:0;">${escapeHtml(log.reason)}</p>
+          </article>
+        `
+        )
+        .join("");
+    } catch (err) {
+      $("deletion-log-body").innerHTML = `<p class="card-caption">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  function closeDeletionLogModal() {
+    $("deletion-log-modal").classList.add("hidden");
+    document.querySelector(".app-shell")?.removeAttribute("inert");
+    if (state.lastFocused && typeof state.lastFocused.focus === "function") {
+      state.lastFocused.focus();
     }
   }
 
@@ -744,10 +1279,73 @@
     });
 
     $("retry-connect-btn").addEventListener("click", initApp);
-    $("add-student-btn").addEventListener("click", () => openFormModal(null));
+
+    // Auth & role controls
+    $("open-login-btn").addEventListener("click", () => openAuthModal("login"));
+    $("open-register-btn").addEventListener("click", () => openAuthModal("register"));
+    $("auth-close-btn").addEventListener("click", closeAuthModal);
+    $("tab-login").addEventListener("click", () => switchAuthTab("login"));
+    $("tab-register").addEventListener("click", () => switchAuthTab("register"));
+    $("login-form").addEventListener("submit", handleLoginSubmit);
+    $("register-form").addEventListener("submit", handleRegisterSubmit);
+    $("logout-btn").addEventListener("click", () => {
+      clearSession();
+      showToast("Signed out");
+    });
+
+    $("student-portfolio-btn").addEventListener("click", async () => {
+      if (!state.user || state.user.role !== "student") return;
+      if (state.user.portfolio_id) {
+        const existing = state.students.find((s) => s.id === state.user.portfolio_id);
+        openFormModal(existing || { id: state.user.portfolio_id });
+      } else {
+        openFormModal(null);
+      }
+    });
+
+    $("notice-recreate-btn").addEventListener("click", () => openFormModal(null));
+    $("notice-dismiss-btn").addEventListener("click", () => {
+      state.noticeDismissed = true;
+      $("deletion-notice-banner").classList.add("hidden");
+    });
+
+    $("admin-logs-btn").addEventListener("click", openDeletionLogModal);
+    $("deletion-log-close-btn").addEventListener("click", closeDeletionLogModal);
+
+    $("delete-close-btn").addEventListener("click", closeDeleteModal);
+    $("delete-cancel-btn").addEventListener("click", closeDeleteModal);
+    $("delete-confirm-form").addEventListener("submit", handleConfirmDelete);
+
+    // Form & GitHub picker
     $("form-close-btn").addEventListener("click", closeFormModal);
     $("form-cancel-btn").addEventListener("click", closeFormModal);
     $("student-form").addEventListener("submit", handleFormSubmit);
+    $("f-github").addEventListener("blur", maybeShowGithubPrompt);
+    $("fetch-github-btn").addEventListener("click", handleFetchGithubRepos);
+    $("github-prompt-yes").addEventListener("click", handleFetchGithubRepos);
+    $("github-prompt-no").addEventListener("click", () => {
+      state.githubPromptDismissedFor = $("f-github").value.trim();
+      $("f-show-github").checked = false;
+      $("github-prompt-banner").classList.add("hidden");
+    });
+    $("gh-select-all").addEventListener("click", () => {
+      state.formGithubRepos.forEach((r) => {
+        r.visible = true;
+      });
+      renderGithubReposList();
+    });
+    $("gh-select-none").addEventListener("click", () => {
+      state.formGithubRepos.forEach((r) => {
+        r.visible = false;
+      });
+      renderGithubReposList();
+    });
+    $("gh-select-original").addEventListener("click", () => {
+      state.formGithubRepos.forEach((r) => {
+        r.visible = !r.is_fork;
+      });
+      renderGithubReposList();
+    });
 
     $("add-skill-row-btn").addEventListener("click", () => addSkillRow());
     $("add-project-row-btn").addEventListener("click", () => addProjectRow());
@@ -761,7 +1359,7 @@
       openFormModal(target);
     });
     $("detail-delete-btn").addEventListener("click", () => {
-      if (state.activeStudent) handleDeleteStudent(state.activeStudent);
+      if (state.activeStudent) openDeleteModal(state.activeStudent);
     });
 
     $("share-profile-btn").addEventListener("click", async () => {
@@ -812,27 +1410,51 @@
     $("empty-reset-btn").addEventListener("click", clearFilters);
 
     // Close modals on backdrop click or Escape
-    ["detail-modal", "form-modal"].forEach((modalId) => {
-      $(modalId).addEventListener("click", (e) => {
-        if (e.target.id === modalId) {
-          if (modalId === "detail-modal") closeDetailModal();
-          else closeFormModal();
-        }
-      });
-    });
+    ["detail-modal", "form-modal", "auth-modal", "delete-modal", "deletion-log-modal"].forEach(
+      (modalId) => {
+        $(modalId).addEventListener("click", (e) => {
+          if (e.target.id === modalId) {
+            if (modalId === "detail-modal") closeDetailModal();
+            else if (modalId === "form-modal") closeFormModal();
+            else if (modalId === "auth-modal") closeAuthModal();
+            else if (modalId === "delete-modal") closeDeleteModal();
+            else closeDeletionLogModal();
+          }
+        });
+      }
+    );
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (!$("form-modal").classList.contains("hidden")) closeFormModal();
+        if (!$("delete-modal").classList.contains("hidden")) closeDeleteModal();
+        else if (!$("deletion-log-modal").classList.contains("hidden")) closeDeletionLogModal();
+        else if (!$("auth-modal").classList.contains("hidden")) closeAuthModal();
+        else if (!$("form-modal").classList.contains("hidden")) closeFormModal();
         else if (!$("detail-modal").classList.contains("hidden")) closeDetailModal();
       }
     });
+  }
+
+  async function restoreSession() {
+    if (!state.token) {
+      state.user = null;
+      renderAuthUI();
+      return;
+    }
+    try {
+      state.user = await apiFetch("/api/auth/me");
+    } catch (_) {
+      setAuthToken("");
+      state.user = null;
+    }
+    renderAuthUI();
   }
 
   async function initApp() {
     const healthy = await checkHealth();
     if (!healthy) return;
 
+    await restoreSession();
     await Promise.all([loadStudents(), loadStats()]);
 
     // Open shared profile if ?student=<id> is in URL

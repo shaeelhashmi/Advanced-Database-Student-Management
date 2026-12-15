@@ -12,4 +12,12 @@ services:
         value: student_portfolio
       - key: CORS_ORIGINS
         value: "*"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: shaeel
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
 
