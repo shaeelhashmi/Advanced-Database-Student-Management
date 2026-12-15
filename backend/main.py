@@ -57,9 +57,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Students Skill Portfolio API",
+    title="SkillFolio API",
     version="1.0.0",
-    description="REST API for the Students Skill Portfolio powered by FastAPI and MongoDB Atlas.",
+    description="REST API for SkillFolio — Students Skill Portfolio powered by FastAPI and MongoDB Atlas.",
     lifespan=lifespan,
 )
 
@@ -153,7 +153,7 @@ def _matches_filters(
 async def root() -> dict[str, str]:
     """Root endpoint with API navigation links."""
     return {
-        "service": "Students Skill Portfolio API",
+        "service": "SkillFolio API",
         "health": "/api/health",
         "docs": "/docs",
     }

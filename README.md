@@ -1,4 +1,4 @@
-# Students Skill Portfolio
+# SkillFolio — Students Skill Portfolio
 
 Full-stack **Students Skill Portfolio** web application featuring a multi-student directory, cohort-level skill analytics, individual student portfolio views (skills, proficiency bars, SVG category radar chart, projects, certifications), full CRUD, search/filtering, shareable links, and JSON/print export.
 

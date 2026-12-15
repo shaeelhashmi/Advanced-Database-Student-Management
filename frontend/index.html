@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Students Skill Portfolio</title>
+  <title>SkillFolio — Students Skill Portfolio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -17,10 +17,10 @@
   <div class="app-shell">
     <header class="topbar no-print">
       <div class="brand-group">
-        <div class="brand-mark" aria-hidden="true">SP</div>
+        <div class="brand-mark" aria-hidden="true">SF</div>
         <div>
-          <h1 class="brand-title">Students Skill Portfolio</h1>
-          <p class="brand-subtitle">Cohort Talent Directory &amp; Capability Matrix</p>
+          <h1 class="brand-title">SkillFolio</h1>
+          <p class="brand-subtitle">Students Skill Portfolio &amp; Capability Matrix</p>
         </div>
       </div>
 
@@ -151,6 +151,16 @@
           </div>
         </div>
 
+        <div class="filter-pills" id="category-pills" role="tablist" aria-label="Filter by skill category">
+          <button type="button" class="cat-pill active" data-category="">All</button>
+          <button type="button" class="cat-pill" data-category="Frontend">Frontend</button>
+          <button type="button" class="cat-pill" data-category="Backend">Backend</button>
+          <button type="button" class="cat-pill" data-category="Data & AI">Data &amp; AI</button>
+          <button type="button" class="cat-pill" data-category="DevOps">DevOps</button>
+          <button type="button" class="cat-pill" data-category="Design">Design</button>
+          <button type="button" class="cat-pill" data-category="Mobile">Mobile</button>
+        </div>
+
         <div class="filter-meta">
           <span id="results-count" role="status" aria-live="polite">Loading students...</span>
           <span id="active-skill-badge" class="active-skill-badge hidden"></span>
@@ -181,7 +191,7 @@
         <div class="modal-toolbar-right">
           <button id="detail-edit-btn" class="btn btn-sm btn-ghost" type="button">Edit portfolio</button>
           <button id="detail-delete-btn" class="btn btn-sm btn-danger" type="button">Delete portfolio</button>
-          <button id="detail-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close detail modal">✕</button>
+          <button id="detail-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close detail modal">✕ <kbd class="kbd-hint">Esc</kbd></button>
         </div>
       </div>
 

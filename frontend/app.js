@@ -210,19 +210,25 @@
     empty.classList.add("hidden");
     grid.innerHTML = students
       .map((student) => {
-        const topSkills = [...(student.skills || [])]
-          .sort((a, b) => b.proficiency - a.proficiency)
-          .slice(0, 4);
+        const sortedSkills = [...(student.skills || [])].sort(
+          (a, b) => b.proficiency - a.proficiency
+        );
+        const topSkills = sortedSkills.slice(0, 3);
+        const extraCount = sortedSkills.length - topSkills.length;
 
-        const skillChips = topSkills
-          .map(
-            (s) => `
+        const skillChips =
+          topSkills
+            .map(
+              (s) => `
             <span class="skill-chip">
               <span>${escapeHtml(s.name)}</span>
               ${renderProficiencyDots(s.proficiency)}
             </span>`
-          )
-          .join("");
+            )
+            .join("") +
+          (extraCount > 0
+            ? `<span class="skill-chip skill-chip-more">+${extraCount} more</span>`
+            : "");
 
         return `
           <article class="bento-card student-card" data-id="${escapeHtml(student.id)}">
@@ -710,12 +716,21 @@
     }
   }
 
+  function syncCategoryPills(category) {
+    document.querySelectorAll("#category-pills .cat-pill").forEach((pill) => {
+      const active = (pill.getAttribute("data-category") || "") === category;
+      pill.classList.toggle("active", active);
+      pill.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
   function clearFilters() {
     $("search-input").value = "";
     $("category-filter").value = "";
     $("proficiency-filter").value = "";
     $("year-filter").value = "";
     state.selectedSkill = "";
+    syncCategoryPills("");
     updateActiveSkillBadge();
     loadStudents();
     loadStats();
@@ -779,7 +794,18 @@
       clearTimeout(state.debounceTimer);
       state.debounceTimer = setTimeout(loadStudents, 220);
     });
-    $("category-filter").addEventListener("change", loadStudents);
+    $("category-filter").addEventListener("change", () => {
+      syncCategoryPills($("category-filter").value);
+      loadStudents();
+    });
+    document.querySelectorAll("#category-pills .cat-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const cat = pill.getAttribute("data-category") || "";
+        $("category-filter").value = cat;
+        syncCategoryPills(cat);
+        loadStudents();
+      });
+    });
     $("proficiency-filter").addEventListener("change", loadStudents);
     $("year-filter").addEventListener("change", loadStudents);
     $("clear-filters-btn").addEventListener("click", clearFilters);
