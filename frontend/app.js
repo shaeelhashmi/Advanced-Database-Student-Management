@@ -9,6 +9,7 @@
     selectedSkill: "",
     activeStudent: null,
     debounceTimer: null,
+    lastFocused: null,
   };
 
   // DOM helpers
@@ -446,15 +447,22 @@
       </section>
     `;
 
+    state.lastFocused = document.activeElement;
+    document.querySelector(".app-shell")?.setAttribute("inert", "");
     $("detail-modal").classList.remove("hidden");
+    $("detail-close-btn").focus();
   }
 
   function closeDetailModal() {
     $("detail-modal").classList.add("hidden");
+    document.querySelector(".app-shell")?.removeAttribute("inert");
     state.activeStudent = null;
     const url = new URL(window.location.href);
     url.searchParams.delete("student");
     window.history.replaceState({}, "", url.toString());
+    if (state.lastFocused && typeof state.lastFocused.focus === "function") {
+      state.lastFocused.focus();
+    }
   }
 
   // Dynamic Form Row Builders
@@ -569,11 +577,18 @@
       addSkillRow();
     }
 
+    state.lastFocused = document.activeElement;
+    document.querySelector(".app-shell")?.setAttribute("inert", "");
     $("form-modal").classList.remove("hidden");
+    $("f-name").focus();
   }
 
   function closeFormModal() {
     $("form-modal").classList.add("hidden");
+    document.querySelector(".app-shell")?.removeAttribute("inert");
+    if (state.lastFocused && typeof state.lastFocused.focus === "function") {
+      state.lastFocused.focus();
+    }
   }
 
   function collectFormPayload() {
@@ -678,7 +693,9 @@
   }
 
   async function handleDeleteStudent(student) {
-    const confirmed = window.confirm(`Delete portfolio for ${student.name}? This cannot be undone.`);
+    const confirmed = window.confirm(
+      `Delete '${student.name}'? This permanently removes the student portfolio and cannot be undone.`
+    );
     if (!confirmed) return;
 
     try {

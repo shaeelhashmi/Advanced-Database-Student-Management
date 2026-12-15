@@ -51,6 +51,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-block-start: 24px;
+}
+
 body {
   margin: 0;
   font-family: var(--font-body);
@@ -65,6 +69,12 @@ h1, h2, h3, h4 {
   font-family: var(--font-display);
   margin: 0;
   letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .serif-note,
@@ -167,10 +177,12 @@ h1, h2, h3, h4 {
   font-family: var(--font-body);
   font-size: 0.88rem;
   font-weight: 500;
-  padding: 9px 15px;
+  min-height: 36px;
+  padding: 8px 15px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition: transform var(--transition), background var(--transition), border-color var(--transition);
 }
 
@@ -179,6 +191,7 @@ h1, h2, h3, h4 {
 }
 
 .btn-sm {
+  min-height: 32px;
   padding: 6px 11px;
   font-size: 0.8rem;
 }
@@ -188,18 +201,10 @@ h1, h2, h3, h4 {
   color: #ffffff;
 }
 
-.btn-primary:hover {
-  filter: brightness(1.08);
-}
-
 .btn-ghost {
   background: var(--surface);
   color: var(--text);
   border-color: var(--border);
-}
-
-.btn-ghost:hover {
-  background: var(--surface-muted);
 }
 
 .btn-danger {
@@ -208,9 +213,17 @@ h1, h2, h3, h4 {
   border-color: transparent;
 }
 
-.btn-danger:hover {
-  background: var(--danger);
-  color: #ffffff;
+@media (hover: hover) {
+  .btn-primary:hover {
+    filter: brightness(1.08);
+  }
+  .btn-ghost:hover {
+    background: var(--surface-muted);
+  }
+  .btn-danger:hover {
+    background: var(--danger);
+    color: #ffffff;
+  }
 }
 
 /* Banner */
@@ -239,6 +252,7 @@ h1, h2, h3, h4 {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   padding: 18px 20px;
+  min-width: 0;
 }
 
 .bento-analytics {
@@ -273,6 +287,7 @@ h1, h2, h3, h4 {
   font-size: 1.85rem;
   font-weight: 800;
   line-height: 1.15;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpi-value-text {
@@ -348,9 +363,10 @@ h1, h2, h3, h4 {
 }
 
 .cat-bar-meta {
-  text-align: right;
+  text-align: end;
   font-size: 0.78rem;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Top Skills Cloud */
@@ -365,6 +381,7 @@ h1, h2, h3, h4 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 32px;
   padding: 6px 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -373,20 +390,29 @@ h1, h2, h3, h4 {
   font-size: 0.82rem;
   font-family: var(--font-body);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color var(--transition), background var(--transition);
 }
 
-.skill-stat-btn:hover,
 .skill-stat-btn.active {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
 
+@media (hover: hover) {
+  .skill-stat-btn:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+
 .skill-stat-count {
   font-weight: 700;
   font-size: 0.75rem;
   opacity: 0.8;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Filter Toolbar */
@@ -467,12 +493,15 @@ h1, h2, h3, h4 {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
   transition: transform var(--transition), border-color var(--transition);
 }
 
-.student-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .student-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+  }
 }
 
 .student-card-head {
@@ -591,6 +620,7 @@ h1, h2, h3, h4 {
   max-width: 880px;
   max-height: 90vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -669,11 +699,14 @@ h1, h2, h3, h4 {
 
 .detail-bio {
   margin: 0 0 22px;
+  max-width: 68ch;
   padding: 14px 16px;
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   background: var(--surface-muted);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   font-size: 0.98rem;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
 }
 
 .detail-bento-2 {
