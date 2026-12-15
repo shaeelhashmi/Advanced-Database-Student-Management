@@ -1,545 +1,812 @@
-const isLocalHost =
-  window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1";
-const API_BASE = isLocalHost
-  ? "http://127.0.0.1:8000/api"
-  : "https://advanced-database-student-management-1.onrender.com/api";
+(function () {
+  "use strict";
 
-const state = {
-  page: 1,
-  limit: 10,
-  totalPages: 1,
-  search: "",
-  department: "All",
-  mode: "create", // "create" | "edit"
-  editingId: null,
-  deletingId: null,
-  lastTrigger: null,
-  studentsById: new Map(),
-};
+  const API_BASE = (window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) || "http://localhost:8000";
+  const CATEGORIES = ["Frontend", "Backend", "Data & AI", "DevOps", "Design", "Mobile"];
 
-const el = {
-  statusBadge: document.getElementById("api-status-badge"),
-  statusText: document.getElementById("api-status-text"),
-  refreshHealthBtn: document.getElementById("refresh-health-btn"),
-  statusBanner: document.getElementById("status-banner"),
-  statusMessage: document.getElementById("status-message"),
-  statusCloseBtn: document.getElementById("status-close-btn"),
-  errorBanner: document.getElementById("error-banner"),
-  errorMessage: document.getElementById("error-message"),
-  errorCloseBtn: document.getElementById("error-close-btn"),
-  searchInput: document.getElementById("search-input"),
-  departmentFilter: document.getElementById("department-filter"),
-  lookupIdInput: document.getElementById("lookup-id-input"),
-  lookupBtn: document.getElementById("lookup-btn"),
-  openAddBtn: document.getElementById("open-add-btn"),
-  loadingIndicator: document.getElementById("loading-indicator"),
-  totalCount: document.getElementById("total-count"),
-  tbody: document.getElementById("students-tbody"),
-  prevPageBtn: document.getElementById("prev-page-btn"),
-  nextPageBtn: document.getElementById("next-page-btn"),
-  pageInfo: document.getElementById("page-info"),
-  formDialog: document.getElementById("form-dialog"),
-  formDialogTitle: document.getElementById("form-dialog-title"),
-  closeFormDialogBtn: document.getElementById("close-form-dialog-btn"),
-  cancelFormBtn: document.getElementById("cancel-form-btn"),
-  studentForm: document.getElementById("student-form"),
-  formErrorBox: document.getElementById("form-error-box"),
-  submitFormBtn: document.getElementById("submit-form-btn"),
-  formStudentId: document.getElementById("form-student-id"),
-  formName: document.getElementById("form-name"),
-  formDepartment: document.getElementById("form-department"),
-  formSemester: document.getElementById("form-semester"),
-  formEmail: document.getElementById("form-email"),
-  formCgpa: document.getElementById("form-cgpa"),
-  viewDialog: document.getElementById("view-dialog"),
-  viewDetailsList: document.getElementById("view-details-list"),
-  closeViewDialogBtn: document.getElementById("close-view-dialog-btn"),
-  okViewBtn: document.getElementById("ok-view-btn"),
-  deleteDialog: document.getElementById("delete-dialog"),
-  deleteDialogTitle: document.getElementById("delete-dialog-title"),
-  deleteConfirmText: document.getElementById("delete-confirm-text"),
-  closeDeleteDialogBtn: document.getElementById("close-delete-dialog-btn"),
-  cancelDeleteBtn: document.getElementById("cancel-delete-btn"),
-  confirmDeleteBtn: document.getElementById("confirm-delete-btn"),
-};
+  const state = {
+    students: [],
+    selectedSkill: "",
+    activeStudent: null,
+    debounceTimer: null,
+  };
 
-const fieldErrorEls = {
-  studentId: document.getElementById("form-student-id-error"),
-  name: document.getElementById("form-name-error"),
-  department: document.getElementById("form-department-error"),
-  semester: document.getElementById("form-semester-error"),
-  email: document.getElementById("form-email-error"),
-  cgpa: document.getElementById("form-cgpa-error"),
-};
+  // DOM helpers
+  const $ = (id) => document.getElementById(id);
 
-const fieldInputEls = {
-  studentId: el.formStudentId,
-  name: el.formName,
-  department: el.formDepartment,
-  semester: el.formSemester,
-  email: el.formEmail,
-  cgpa: el.formCgpa,
-};
-
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function showStatus(message) {
-  el.errorBanner.classList.add("hidden");
-  el.statusMessage.textContent = message;
-  el.statusBanner.classList.remove("hidden");
-}
-
-function showError(message) {
-  el.statusBanner.classList.add("hidden");
-  el.errorMessage.textContent = message;
-  el.errorBanner.classList.remove("hidden");
-}
-
-function hideBanners() {
-  el.statusBanner.classList.add("hidden");
-  el.errorBanner.classList.add("hidden");
-}
-
-function setLoading(loading) {
-  el.loadingIndicator.classList.toggle("hidden", !loading);
-  el.prevPageBtn.disabled = loading || state.page <= 1;
-  el.nextPageBtn.disabled = loading || state.page >= state.totalPages;
-}
-
-function clearFieldErrors() {
-  Object.keys(fieldInputEls).forEach((key) => {
-    const input = fieldInputEls[key];
-    const errorEl = fieldErrorEls[key];
-    input.removeAttribute("aria-invalid");
-    input.removeAttribute("aria-describedby");
-    errorEl.textContent = "";
-    errorEl.classList.add("hidden");
-  });
-}
-
-function setFieldError(key, message) {
-  const input = fieldInputEls[key];
-  const errorEl = fieldErrorEls[key];
-  if (!input || !errorEl) return;
-  input.setAttribute("aria-invalid", "true");
-  input.setAttribute("aria-describedby", errorEl.id);
-  errorEl.textContent = message;
-  errorEl.classList.remove("hidden");
-}
-
-function validateStudentForm() {
-  clearFieldErrors();
-  const errors = [];
-
-  const rawId = el.formStudentId.value.trim();
-  const studentId = Number(rawId);
-  if (state.mode === "create" && (!rawId || !Number.isInteger(studentId) || studentId <= 0)) {
-    errors.push(["studentId", "Enter a positive whole number (e.g. 1001)."]);
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  const name = el.formName.value.trim();
-  if (!name) {
-    errors.push(["name", "Enter the student's full name."]);
+  function sanitizeUrl(url) {
+    if (!url) return "";
+    const trimmed = String(url).trim();
+    if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+      return trimmed;
+    }
+    return "";
   }
 
-  const department = el.formDepartment.value.trim();
-  if (!department) {
-    errors.push(["department", "Enter a department code (e.g. CS or SE)."]);
+  function getInitials(name) {
+    return String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("");
   }
 
-  const rawSem = el.formSemester.value.trim();
-  const semester = Number(rawSem);
-  if (!rawSem || !Number.isInteger(semester) || semester < 1 || semester > 8) {
-    errors.push(["semester", "Enter a semester from 1 to 8."]);
+  function showToast(message) {
+    const container = $("toast-container");
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
   }
 
-  const email = el.formEmail.value.trim();
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errors.push(["email", "Enter a valid email address (e.g. student@example.edu)."]);
+  // Theme management
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("portfolio_theme", theme);
+    $("theme-icon").textContent = theme === "dark" ? "☀" : "☾";
+    $("theme-label").textContent = theme === "dark" ? "Light" : "Dark";
   }
 
-  const rawCgpa = el.formCgpa.value.trim();
-  const cgpa = Number(rawCgpa);
-  if (rawCgpa === "" || Number.isNaN(cgpa) || cgpa < 0 || cgpa > 4) {
-    errors.push(["cgpa", "Enter a CGPA from 0.00 to 4.00."]);
+  function initTheme() {
+    const saved = localStorage.getItem("portfolio_theme");
+    if (saved === "light" || saved === "dark") {
+      applyTheme(saved);
+      return;
+    }
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(prefersDark ? "dark" : "light");
   }
 
-  if (errors.length > 0) {
-    errors.forEach(([key, msg]) => setFieldError(key, msg));
-    const firstKey = errors[0][0];
-    fieldInputEls[firstKey].focus();
-    return null;
-  }
-
-  return { studentId, name, department, semester, email, cgpa };
-}
-
-function extractErrorMessage(data, fallback) {
-  if (!data) return fallback;
-  if (Array.isArray(data.errors) && data.errors.length > 0) {
-    return data.errors.map((e) => `${e.field}: ${e.message}`).join(" — ");
-  }
-  if (typeof data.detail === "string") {
-    return data.detail;
-  }
-  return fallback;
-}
-
-async function apiRequest(path, options = {}) {
-  let response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
+  // API client
+  async function apiFetch(path, options = {}) {
+    const response = await fetch(`${API_BASE}${path}`, {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
     });
-  } catch {
-    throw new Error("Unable to reach the backend API. Check that the server is running and try again.");
-  }
-
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    const msg = extractErrorMessage(data, `Request failed with status ${response.status}.`);
-    throw new Error(msg);
-  }
-  return data;
-}
-
-function updateHealthBadge(variant, text) {
-  el.statusBadge.className = `badge badge-${variant}`;
-  el.statusText.textContent = text;
-}
-
-async function checkHealth() {
-  try {
-    const res = await fetch(`${API_BASE}/health`);
-    const data = await res.json();
-    if (res.ok && data.mongodb === "connected") {
-      updateHealthBadge("ok", "API: Up — MongoDB: Connected");
-    } else {
-      updateHealthBadge("error", "API: Up — MongoDB: Disconnected");
-    }
-  } catch {
-    updateHealthBadge("error", "API: Unreachable");
-  }
-}
-
-async function loadStudents() {
-  setLoading(true);
-  try {
-    const params = new URLSearchParams({
-      page: String(state.page),
-      limit: String(state.limit),
-    });
-    if (state.search.trim()) params.set("search", state.search.trim());
-    if (state.department && state.department !== "All") params.set("department", state.department);
-
-    const res = await apiRequest(`/students?${params.toString()}`);
-    const students = res.data || [];
-    const pg = res.pagination || { total: 0, page: 1, totalPages: 1 };
-
-    state.page = pg.page;
-    state.totalPages = pg.totalPages;
-    state.studentsById.clear();
-    students.forEach((s) => state.studentsById.set(s.studentId, s));
-
-    el.totalCount.textContent = `Total: ${pg.total}`;
-    el.pageInfo.textContent = `Page ${pg.page} of ${pg.totalPages}`;
-    renderTable(students);
-  } catch (err) {
-    el.tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${escapeHtml(err.message)}</td></tr>`;
-    showError(err.message);
-  } finally {
-    setLoading(false);
-  }
-}
-
-function renderTable(students) {
-  if (!students.length) {
-    const hasFilters = state.search.trim() !== "" || state.department !== "All";
-    if (hasFilters) {
-      el.tbody.innerHTML = `
-        <tr>
-          <td colspan="7" class="empty-cell">
-            <div class="empty-state">
-              <p>No students match the current search or department filter.</p>
-              <button type="button" id="clear-filters-btn" class="btn btn-secondary btn-sm">Clear filters</button>
-            </div>
-          </td>
-        </tr>`;
-      const clearBtn = document.getElementById("clear-filters-btn");
-      if (clearBtn) {
-        clearBtn.addEventListener("click", () => {
-          state.search = "";
-          state.department = "All";
-          state.page = 1;
-          el.searchInput.value = "";
-          el.departmentFilter.value = "All";
-          loadStudents();
-        });
+    if (!response.ok) {
+      let detail = `Request failed (${response.status})`;
+      try {
+        const err = await response.json();
+        if (err.detail) detail = err.detail;
+      } catch (_) {
+        // ignore JSON parse failure
       }
-    } else {
-      el.tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No student records yet. Select Add student to create one.</td></tr>';
+      throw new Error(detail);
     }
-    return;
+    return response.json();
   }
 
-  el.tbody.innerHTML = students
-    .map(
-      (s) => `
-      <tr>
-        <td class="num-cell">${escapeHtml(s.studentId)}</td>
-        <td>${escapeHtml(s.name)}</td>
-        <td>${escapeHtml(s.department)}</td>
-        <td class="num-cell">${escapeHtml(s.semester)}</td>
-        <td>${escapeHtml(s.email)}</td>
-        <td class="num-cell">${Number(s.cgpa).toFixed(2)}</td>
-        <td class="actions-cell">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="view" data-id="${s.studentId}">View</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${s.studentId}">Edit</button>
-          <button type="button" class="btn btn-danger btn-sm" data-action="delete" data-id="${s.studentId}">Delete</button>
-        </td>
-      </tr>`
-    )
-    .join("");
-}
-
-function closeDialogAndRestoreFocus(dialog) {
-  if (dialog.open) dialog.close();
-  if (state.lastTrigger && typeof state.lastTrigger.focus === "function") {
-    state.lastTrigger.focus();
-  }
-  state.lastTrigger = null;
-}
-
-function openFormDialog(mode, student = null, trigger = null) {
-  state.mode = mode;
-  state.editingId = student ? student.studentId : null;
-  state.lastTrigger = trigger;
-
-  clearFieldErrors();
-  el.formErrorBox.classList.add("hidden");
-  el.formErrorBox.textContent = "";
-
-  if (mode === "edit" && student) {
-    el.formDialogTitle.textContent = `Edit student #${student.studentId}`;
-    el.submitFormBtn.textContent = "Update student";
-    el.formStudentId.value = student.studentId;
-    el.formStudentId.readOnly = true;
-    el.formName.value = student.name;
-    el.formDepartment.value = student.department;
-    el.formSemester.value = student.semester;
-    el.formEmail.value = student.email;
-    el.formCgpa.value = Number(student.cgpa).toFixed(2);
-  } else {
-    el.formDialogTitle.textContent = "Add student";
-    el.submitFormBtn.textContent = "Save student";
-    el.studentForm.reset();
-    el.formStudentId.readOnly = false;
+  function setConnectionStatus(online, text) {
+    const pill = $("connection-pill");
+    pill.classList.remove("status-checking", "status-online", "status-offline");
+    pill.classList.add(online ? "status-online" : "status-offline");
+    $("connection-text").textContent = text;
+    $("api-banner").classList.toggle("hidden", online);
   }
 
-  el.formDialog.showModal();
-  if (mode === "create") {
-    el.formStudentId.focus();
-  } else {
-    el.formName.focus();
-  }
-}
-
-async function handleFormSubmit(event) {
-  event.preventDefault();
-  if (el.submitFormBtn.disabled) return;
-
-  el.formErrorBox.classList.add("hidden");
-  el.formErrorBox.textContent = "";
-
-  const parsed = validateStudentForm();
-  if (!parsed) return;
-
-  el.submitFormBtn.disabled = true;
-  const originalLabel = el.submitFormBtn.textContent;
-  el.submitFormBtn.textContent = "Saving…";
-
-  try {
-    if (state.mode === "create") {
-      await apiRequest("/students", {
-        method: "POST",
-        body: JSON.stringify(parsed),
-      });
-      closeDialogAndRestoreFocus(el.formDialog);
-      showStatus(`Student #${parsed.studentId} added.`);
-    } else {
-      const { name, department, semester, email, cgpa } = parsed;
-      await apiRequest(`/students/${state.editingId}`, {
-        method: "PUT",
-        body: JSON.stringify({ name, department, semester, email, cgpa }),
-      });
-      closeDialogAndRestoreFocus(el.formDialog);
-      showStatus(`Student #${state.editingId} updated.`);
+  async function checkHealth() {
+    try {
+      await apiFetch("/api/health");
+      setConnectionStatus(true, "Atlas Connected");
+      return true;
+    } catch (err) {
+      setConnectionStatus(false, "Backend Offline");
+      $("api-banner-msg").textContent = `${err.message} (${API_BASE})`;
+      return false;
     }
-    await loadStudents();
-  } catch (err) {
-    el.formErrorBox.textContent = err.message;
-    el.formErrorBox.classList.remove("hidden");
-  } finally {
-    el.submitFormBtn.disabled = false;
-    el.submitFormBtn.textContent = originalLabel;
   }
-}
 
-async function openViewDialog(studentId, trigger = null) {
-  state.lastTrigger = trigger;
-  try {
-    const student = await apiRequest(`/students/${studentId}`);
-    el.viewDetailsList.innerHTML = `
-      <dt>Student ID</dt><dd class="num-cell">${escapeHtml(student.studentId)}</dd>
-      <dt>Name</dt><dd>${escapeHtml(student.name)}</dd>
-      <dt>Department</dt><dd>${escapeHtml(student.department)}</dd>
-      <dt>Semester</dt><dd class="num-cell">${escapeHtml(student.semester)}</dd>
-      <dt>Email</dt><dd>${escapeHtml(student.email)}</dd>
-      <dt>CGPA</dt><dd class="num-cell">${Number(student.cgpa).toFixed(2)}</dd>
+  // Stats rendering
+  function renderStats(stats) {
+    $("stat-students").textContent = stats.total_students ?? 0;
+    $("stat-skills").textContent = stats.total_skills ?? 0;
+    $("stat-avg").textContent = Number(stats.avg_proficiency || 0).toFixed(1);
+    $("stat-top-cat").textContent = stats.top_category || "—";
+
+    const barsContainer = $("category-bars");
+    const categories = stats.categories || [];
+    if (!categories.length) {
+      barsContainer.innerHTML = `<p class="card-caption">No skill data recorded yet.</p>`;
+    } else {
+      const maxCount = Math.max(...categories.map((c) => c.count), 1);
+      barsContainer.innerHTML = categories
+        .map((cat) => {
+          const pct = Math.round((cat.count / maxCount) * 100);
+          return `
+            <div class="cat-bar-row">
+              <span class="cat-bar-label">${escapeHtml(cat.category)}</span>
+              <div class="cat-bar-track">
+                <div class="cat-bar-fill" style="width: ${pct}%"></div>
+              </div>
+              <span class="cat-bar-meta">${cat.count} · ${cat.avg_proficiency.toFixed(1)}★</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    const cloud = $("top-skills-cloud");
+    const topSkills = stats.top_skills || [];
+    if (!topSkills.length) {
+      cloud.innerHTML = `<p class="card-caption">Add skills to view cohort leaders.</p>`;
+    } else {
+      cloud.innerHTML = topSkills
+        .map((sk) => {
+          const isActive = state.selectedSkill.toLowerCase() === sk.name.toLowerCase();
+          return `
+            <button
+              type="button"
+              class="skill-stat-btn ${isActive ? "active" : ""}"
+              data-skill="${escapeHtml(sk.name)}"
+            >
+              <span>${escapeHtml(sk.name)}</span>
+              <span class="skill-stat-count">${sk.count}</span>
+            </button>
+          `;
+        })
+        .join("");
+
+      cloud.querySelectorAll(".skill-stat-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const clicked = btn.getAttribute("data-skill") || "";
+          state.selectedSkill = state.selectedSkill === clicked ? "" : clicked;
+          updateActiveSkillBadge();
+          loadStudents();
+          loadStats();
+        });
+      });
+    }
+  }
+
+  function updateActiveSkillBadge() {
+    const badge = $("active-skill-badge");
+    if (!state.selectedSkill) {
+      badge.classList.add("hidden");
+      badge.textContent = "";
+      return;
+    }
+    badge.classList.remove("hidden");
+    badge.innerHTML = `Skill: ${escapeHtml(state.selectedSkill)} <button type="button" id="clear-skill-chip" style="border:none;background:none;color:inherit;cursor:pointer;font-weight:700;">✕</button>`;
+    $("clear-skill-chip").addEventListener("click", () => {
+      state.selectedSkill = "";
+      updateActiveSkillBadge();
+      loadStudents();
+      loadStats();
+    });
+  }
+
+  // Student Directory rendering
+  function renderProficiencyDots(level) {
+    let dots = "";
+    for (let i = 1; i <= 5; i += 1) {
+      dots += `<span class="prof-dot ${i <= level ? "filled" : ""}"></span>`;
+    }
+    return `<span class="prof-dots" aria-label="Proficiency ${level} of 5">${dots}</span>`;
+  }
+
+  function renderStudents(students) {
+    const grid = $("students-grid");
+    const empty = $("empty-state");
+    $("results-count").textContent = `Showing ${students.length} student portfolio${students.length === 1 ? "" : "s"}`;
+
+    if (!students.length) {
+      grid.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+
+    empty.classList.add("hidden");
+    grid.innerHTML = students
+      .map((student) => {
+        const topSkills = [...(student.skills || [])]
+          .sort((a, b) => b.proficiency - a.proficiency)
+          .slice(0, 4);
+
+        const skillChips = topSkills
+          .map(
+            (s) => `
+            <span class="skill-chip">
+              <span>${escapeHtml(s.name)}</span>
+              ${renderProficiencyDots(s.proficiency)}
+            </span>`
+          )
+          .join("");
+
+        return `
+          <article class="bento-card student-card" data-id="${escapeHtml(student.id)}">
+            <div class="student-card-head">
+              <div class="avatar-circle" style="background:${escapeHtml(student.avatar_color || "#4f46e5")}">
+                ${escapeHtml(getInitials(student.name))}
+              </div>
+              <div>
+                <h3 class="student-name">${escapeHtml(student.name)}</h3>
+                <p class="student-subtitle">${escapeHtml(student.major)} · ${escapeHtml(student.year)}</p>
+              </div>
+            </div>
+
+            <p class="student-bio">${escapeHtml(student.bio)}</p>
+
+            <div class="skill-chips">${skillChips}</div>
+
+            <div class="student-card-meta">
+              <span>${(student.skills || []).length} skills · ${(student.projects || []).length} projects</span>
+              <span>${(student.certifications || []).length} certs</span>
+            </div>
+
+            <div class="student-card-actions">
+              <button type="button" class="btn btn-sm btn-primary btn-view" data-action="view" data-id="${escapeHtml(student.id)}">
+                View Portfolio
+              </button>
+              <button type="button" class="btn btn-sm btn-ghost" data-action="edit" data-id="${escapeHtml(student.id)}">
+                Edit
+              </button>
+              <button type="button" class="btn btn-sm btn-danger" data-action="delete" data-id="${escapeHtml(student.id)}">
+                Delete
+              </button>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll("button[data-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-id");
+        const action = btn.getAttribute("data-action");
+        const student = state.students.find((s) => s.id === id);
+        if (!student) return;
+        if (action === "view") openDetailModal(student);
+        if (action === "edit") openFormModal(student);
+        if (action === "delete") handleDeleteStudent(student);
+      });
+    });
+  }
+
+  // SVG Radar Chart for 6 skill categories
+  function renderRadarChart(skills) {
+    const size = 260;
+    const cx = size / 2;
+    const cy = size / 2;
+    const maxR = 84;
+    const levels = 5;
+
+    const catScores = CATEGORIES.map((cat) => {
+      const matching = (skills || []).filter((s) => s.category === cat);
+      if (!matching.length) return 0;
+      const sum = matching.reduce((acc, s) => acc + s.proficiency, 0);
+      return sum / matching.length;
+    });
+
+    const angleFor = (index) => (Math.PI * 2 * index) / CATEGORIES.length - Math.PI / 2;
+
+    const rings = [];
+    for (let lvl = 1; lvl <= levels; lvl += 1) {
+      const r = (maxR * lvl) / levels;
+      const pts = CATEGORIES.map((_, i) => {
+        const a = angleFor(i);
+        return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+      }).join(" ");
+      rings.push(`<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1" />`);
+    }
+
+    const axes = CATEGORIES.map((cat, i) => {
+      const a = angleFor(i);
+      const x2 = (cx + maxR * Math.cos(a)).toFixed(1);
+      const y2 = (cy + maxR * Math.sin(a)).toFixed(1);
+      const lx = (cx + (maxR + 22) * Math.cos(a)).toFixed(1);
+      const ly = (cy + (maxR + 16) * Math.sin(a)).toFixed(1);
+      return `
+        <line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="var(--border)" stroke-width="1" />
+        <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" fill="var(--text-muted)" font-size="10" font-family="var(--font-body)">
+          ${escapeHtml(cat)}
+        </text>
+      `;
+    }).join("");
+
+    const dataPts = catScores
+      .map((score, i) => {
+        const r = (maxR * score) / levels;
+        const a = angleFor(i);
+        return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+      })
+      .join(" ");
+
+    return `
+      <svg class="radar-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Skill Category Radar Chart">
+        ${rings.join("")}
+        ${axes}
+        <polygon points="${dataPts}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2" />
+      </svg>
     `;
-    el.viewDialog.showModal();
-    el.okViewBtn.focus();
-  } catch (err) {
-    showError(err.message);
   }
-}
 
-function openDeleteDialog(studentId, trigger = null) {
-  const student = state.studentsById.get(studentId);
-  state.deletingId = studentId;
-  state.lastTrigger = trigger;
-  const label = student ? `${student.name} (#${studentId})` : `#${studentId}`;
-  el.deleteDialogTitle.textContent = `Delete ${label}?`;
-  el.deleteConfirmText.textContent =
-    "This permanently removes the student record from UniversityDB and cannot be undone.";
-  el.deleteDialog.showModal();
-  el.cancelDeleteBtn.focus();
-}
+  // Detail Modal
+  function openDetailModal(student, updateUrl = true) {
+    state.activeStudent = student;
+    if (updateUrl) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("student", student.id);
+      window.history.replaceState({}, "", url.toString());
+    }
 
-async function confirmDelete() {
-  if (!state.deletingId || el.confirmDeleteBtn.disabled) return;
-  const targetId = state.deletingId;
+    const links = [
+      { label: "GitHub", url: sanitizeUrl(student.github_url) },
+      { label: "LinkedIn", url: sanitizeUrl(student.linkedin_url) },
+      { label: "Portfolio", url: sanitizeUrl(student.portfolio_url) },
+    ]
+      .filter((item) => item.url)
+      .map(
+        (item) =>
+          `<a class="link-pill" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.label)} ↗</a>`
+      )
+      .join("");
 
-  el.confirmDeleteBtn.disabled = true;
-  el.confirmDeleteBtn.textContent = "Deleting…";
-  try {
-    await apiRequest(`/students/${targetId}`, { method: "DELETE" });
-    state.deletingId = null;
-    closeDialogAndRestoreFocus(el.deleteDialog);
-    showStatus(`Student #${targetId} deleted.`);
-    await loadStudents();
-  } catch (err) {
-    state.deletingId = null;
-    closeDialogAndRestoreFocus(el.deleteDialog);
-    showError(err.message);
-  } finally {
-    el.confirmDeleteBtn.disabled = false;
-    el.confirmDeleteBtn.textContent = "Delete student";
+    const sortedSkills = [...(student.skills || [])].sort((a, b) => b.proficiency - a.proficiency);
+    const skillBars = sortedSkills.length
+      ? sortedSkills
+          .map(
+            (s) => `
+            <div class="prof-row">
+              <div class="prof-row-top">
+                <span><strong>${escapeHtml(s.name)}</strong> <span class="prof-cat-tag">(${escapeHtml(s.category)})</span></span>
+                <span>${s.proficiency} / 5</span>
+              </div>
+              <div class="prof-bar-track">
+                <div class="prof-bar-fill" style="width:${(s.proficiency / 5) * 100}%"></div>
+              </div>
+            </div>
+          `
+          )
+          .join("")
+      : `<p class="card-caption">No skills listed.</p>`;
+
+    const projectsHtml = (student.projects || []).length
+      ? student.projects
+          .map((p) => {
+            const safeUrl = sanitizeUrl(p.url);
+            return `
+              <article class="project-card">
+                <h4>${escapeHtml(p.title)}</h4>
+                <p>${escapeHtml(p.description)}</p>
+                <div class="tech-tags">
+                  ${(p.tech_stack || []).map((t) => `<span class="tech-tag">${escapeHtml(t)}</span>`).join("")}
+                </div>
+                ${
+                  safeUrl
+                    ? `<a class="link-pill" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">View Project ↗</a>`
+                    : ""
+                }
+              </article>
+            `;
+          })
+          .join("")
+      : `<p class="card-caption">No projects added yet.</p>`;
+
+    const certsHtml = (student.certifications || []).length
+      ? student.certifications
+          .map(
+            (c) => `
+            <article class="cert-card">
+              <h4>${escapeHtml(c.name)}</h4>
+              <div class="cert-meta">${escapeHtml(c.issuer)} · ${escapeHtml(c.year)}</div>
+              ${c.credential_id ? `<div class="cert-meta">ID: ${escapeHtml(c.credential_id)}</div>` : ""}
+            </article>
+          `
+          )
+          .join("")
+      : `<p class="card-caption">No certifications listed.</p>`;
+
+    $("detail-body").innerHTML = `
+      <div class="detail-hero">
+        <div class="detail-identity">
+          <div class="avatar-circle detail-avatar" style="background:${escapeHtml(student.avatar_color || "#4f46e5")}">
+            ${escapeHtml(getInitials(student.name))}
+          </div>
+          <div>
+            <h2 id="detail-name" class="detail-name">${escapeHtml(student.name)}</h2>
+            <p class="student-subtitle">${escapeHtml(student.major)} · ${escapeHtml(student.year)} · ${escapeHtml(student.email)}</p>
+          </div>
+        </div>
+        <div class="detail-links">${links}</div>
+      </div>
+
+      <p class="detail-bio">${escapeHtml(student.bio)}</p>
+
+      <div class="detail-bento-2">
+        <section class="detail-subcard">
+          <h3>Skill Proficiency</h3>
+          <div class="proficiency-list">${skillBars}</div>
+        </section>
+
+        <section class="detail-subcard">
+          <h3>Category Radar</h3>
+          <div class="radar-wrap">${renderRadarChart(student.skills)}</div>
+        </section>
+      </div>
+
+      <section>
+        <h3 style="margin-bottom:10px;">Projects</h3>
+        <div class="projects-grid">${projectsHtml}</div>
+      </section>
+
+      <section>
+        <h3 style="margin-bottom:10px;">Certifications</h3>
+        <div class="certs-grid">${certsHtml}</div>
+      </section>
+    `;
+
+    $("detail-modal").classList.remove("hidden");
   }
-}
 
-let searchDebounce = null;
-el.searchInput.addEventListener("input", () => {
-  clearTimeout(searchDebounce);
-  searchDebounce = setTimeout(() => {
-    state.search = el.searchInput.value;
-    state.page = 1;
-    loadStudents();
-  }, 250);
-});
-
-el.departmentFilter.addEventListener("change", () => {
-  state.department = el.departmentFilter.value;
-  state.page = 1;
-  loadStudents();
-});
-
-el.lookupBtn.addEventListener("click", () => {
-  const id = Number(el.lookupIdInput.value);
-  if (!Number.isInteger(id) || id <= 0) {
-    showError("Enter a positive whole number for Student ID.");
-    el.lookupIdInput.focus();
-    return;
+  function closeDetailModal() {
+    $("detail-modal").classList.add("hidden");
+    state.activeStudent = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("student");
+    window.history.replaceState({}, "", url.toString());
   }
-  openViewDialog(id, el.lookupBtn);
-});
 
-el.prevPageBtn.addEventListener("click", () => {
-  if (state.page > 1) {
-    state.page -= 1;
-    loadStudents();
+  // Dynamic Form Row Builders
+  function addSkillRow(skill = { name: "", category: "Frontend", proficiency: 3 }) {
+    const row = document.createElement("div");
+    row.className = "dynamic-row dynamic-row-skill";
+    row.innerHTML = `
+      <div class="field-wrap">
+        <label>Skill Name</label>
+        <input type="text" data-field="name" required placeholder="e.g. React" value="${escapeHtml(skill.name)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Category</label>
+        <select data-field="category">
+          ${CATEGORIES.map(
+            (cat) => `<option value="${cat}" ${skill.category === cat ? "selected" : ""}>${cat}</option>`
+          ).join("")}
+        </select>
+      </div>
+      <div class="field-wrap">
+        <label>Level (1-5)</label>
+        <select data-field="proficiency">
+          ${[1, 2, 3, 4, 5]
+            .map((n) => `<option value="${n}" ${Number(skill.proficiency) === n ? "selected" : ""}>${n}</option>`)
+            .join("")}
+        </select>
+      </div>
+      <button type="button" class="btn btn-sm btn-danger remove-row-btn">Remove</button>
+    `;
+    row.querySelector(".remove-row-btn").addEventListener("click", () => row.remove());
+    $("skills-rows").appendChild(row);
   }
-});
 
-el.nextPageBtn.addEventListener("click", () => {
-  if (state.page < state.totalPages) {
-    state.page += 1;
-    loadStudents();
+  function addProjectRow(project = { title: "", description: "", tech_stack: [], url: "" }) {
+    const row = document.createElement("div");
+    row.className = "dynamic-row dynamic-row-project";
+    row.innerHTML = `
+      <div class="field-wrap">
+        <label>Project Title</label>
+        <input type="text" data-field="title" required placeholder="Project title" value="${escapeHtml(project.title)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Tech Stack (comma separated)</label>
+        <input type="text" data-field="tech_stack" placeholder="React, FastAPI, MongoDB" value="${escapeHtml((project.tech_stack || []).join(", "))}" />
+      </div>
+      <button type="button" class="btn btn-sm btn-danger remove-row-btn">Remove</button>
+      <div class="field-wrap span-2">
+        <label>Description</label>
+        <input type="text" data-field="description" required placeholder="Short summary of what you built" value="${escapeHtml(project.description)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Project URL</label>
+        <input type="url" data-field="url" placeholder="https://github.com/..." value="${escapeHtml(project.url || "")}" />
+      </div>
+    `;
+    row.querySelector(".remove-row-btn").addEventListener("click", () => row.remove());
+    $("projects-rows").appendChild(row);
   }
-});
 
-el.tbody.addEventListener("click", (event) => {
-  const btn = event.target.closest("button[data-action]");
-  if (!btn) return;
-  const id = Number(btn.dataset.id);
-  const action = btn.dataset.action;
-
-  if (action === "view") {
-    openViewDialog(id, btn);
-  } else if (action === "edit") {
-    const student = state.studentsById.get(id);
-    if (student) openFormDialog("edit", student, btn);
-  } else if (action === "delete") {
-    openDeleteDialog(id, btn);
+  function addCertRow(cert = { name: "", issuer: "", year: new Date().getFullYear(), credential_id: "" }) {
+    const row = document.createElement("div");
+    row.className = "dynamic-row dynamic-row-cert";
+    row.innerHTML = `
+      <div class="field-wrap">
+        <label>Certification</label>
+        <input type="text" data-field="name" required placeholder="AWS Certified..." value="${escapeHtml(cert.name)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Issuer</label>
+        <input type="text" data-field="issuer" required placeholder="AWS / Google" value="${escapeHtml(cert.issuer)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Year</label>
+        <input type="number" data-field="year" required min="1990" max="2100" value="${escapeHtml(cert.year)}" />
+      </div>
+      <div class="field-wrap">
+        <label>Credential ID</label>
+        <input type="text" data-field="credential_id" placeholder="Optional" value="${escapeHtml(cert.credential_id || "")}" />
+      </div>
+      <button type="button" class="btn btn-sm btn-danger remove-row-btn">Remove</button>
+    `;
+    row.querySelector(".remove-row-btn").addEventListener("click", () => row.remove());
+    $("certs-rows").appendChild(row);
   }
-});
 
-el.openAddBtn.addEventListener("click", () => openFormDialog("create", null, el.openAddBtn));
-el.closeFormDialogBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.formDialog));
-el.cancelFormBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.formDialog));
-el.studentForm.addEventListener("submit", handleFormSubmit);
+  function openFormModal(student = null) {
+    $("student-form").reset();
+    $("skills-rows").innerHTML = "";
+    $("projects-rows").innerHTML = "";
+    $("certs-rows").innerHTML = "";
 
-el.closeViewDialogBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.viewDialog));
-el.okViewBtn.addEventListener("click", () => closeDialogAndRestoreFocus(el.viewDialog));
+    if (student) {
+      $("form-modal-title").textContent = `Edit ${student.name}`;
+      $("student-id").value = student.id;
+      $("f-name").value = student.name;
+      $("f-email").value = student.email;
+      $("f-major").value = student.major;
+      $("f-year").value = student.year;
+      $("f-bio").value = student.bio;
+      $("f-color").value = student.avatar_color || "#4f46e5";
+      $("f-github").value = student.github_url || "";
+      $("f-linkedin").value = student.linkedin_url || "";
+      $("f-portfolio").value = student.portfolio_url || "";
 
-el.closeDeleteDialogBtn.addEventListener("click", () => {
-  state.deletingId = null;
-  closeDialogAndRestoreFocus(el.deleteDialog);
-});
-el.cancelDeleteBtn.addEventListener("click", () => {
-  state.deletingId = null;
-  closeDialogAndRestoreFocus(el.deleteDialog);
-});
-el.confirmDeleteBtn.addEventListener("click", confirmDelete);
+      (student.skills || []).forEach(addSkillRow);
+      (student.projects || []).forEach(addProjectRow);
+      (student.certifications || []).forEach(addCertRow);
+    } else {
+      $("form-modal-title").textContent = "Add Student Portfolio";
+      $("student-id").value = "";
+      $("f-color").value = "#4f46e5";
+      addSkillRow();
+    }
 
-[el.formDialog, el.viewDialog, el.deleteDialog].forEach((dialog) => {
-  dialog.addEventListener("cancel", (event) => {
+    $("form-modal").classList.remove("hidden");
+  }
+
+  function closeFormModal() {
+    $("form-modal").classList.add("hidden");
+  }
+
+  function collectFormPayload() {
+    const skills = Array.from($("skills-rows").children).map((row) => ({
+      name: row.querySelector('[data-field="name"]').value.trim(),
+      category: row.querySelector('[data-field="category"]').value,
+      proficiency: Number(row.querySelector('[data-field="proficiency"]').value),
+    }));
+
+    const projects = Array.from($("projects-rows").children).map((row) => ({
+      title: row.querySelector('[data-field="title"]').value.trim(),
+      description: row.querySelector('[data-field="description"]').value.trim(),
+      tech_stack: row
+        .querySelector('[data-field="tech_stack"]')
+        .value.split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      url: row.querySelector('[data-field="url"]').value.trim() || null,
+    }));
+
+    const certifications = Array.from($("certs-rows").children).map((row) => ({
+      name: row.querySelector('[data-field="name"]').value.trim(),
+      issuer: row.querySelector('[data-field="issuer"]').value.trim(),
+      year: Number(row.querySelector('[data-field="year"]').value),
+      credential_id: row.querySelector('[data-field="credential_id"]').value.trim() || null,
+    }));
+
+    return {
+      name: $("f-name").value.trim(),
+      email: $("f-email").value.trim(),
+      major: $("f-major").value.trim(),
+      year: $("f-year").value,
+      avatar_color: $("f-color").value || "#4f46e5",
+      bio: $("f-bio").value.trim(),
+      github_url: $("f-github").value.trim() || null,
+      linkedin_url: $("f-linkedin").value.trim() || null,
+      portfolio_url: $("f-portfolio").value.trim() || null,
+      skills,
+      projects,
+      certifications,
+    };
+  }
+
+  // Data loading
+  async function loadStats() {
+    try {
+      const stats = await apiFetch("/api/stats");
+      renderStats(stats);
+    } catch (_) {
+      // surfaced by health check
+    }
+  }
+
+  async function loadStudents() {
+    const params = new URLSearchParams();
+    const q = $("search-input").value.trim();
+    const category = $("category-filter").value;
+    const minProf = $("proficiency-filter").value;
+    const year = $("year-filter").value;
+
+    if (q) params.set("q", q);
+    if (state.selectedSkill) params.set("skill", state.selectedSkill);
+    if (category) params.set("category", category);
+    if (minProf) params.set("min_proficiency", minProf);
+    if (year) params.set("year", year);
+
+    const qs = params.toString();
+    try {
+      const students = await apiFetch(`/api/students${qs ? `?${qs}` : ""}`);
+      state.students = students;
+      renderStudents(students);
+    } catch (err) {
+      $("results-count").textContent = "Unable to load students.";
+      showToast(err.message);
+    }
+  }
+
+  async function handleFormSubmit(event) {
     event.preventDefault();
-    if (dialog === el.deleteDialog) state.deletingId = null;
-    closeDialogAndRestoreFocus(dialog);
-  });
-});
+    const id = $("student-id").value.trim();
+    const payload = collectFormPayload();
 
-el.refreshHealthBtn.addEventListener("click", checkHealth);
-el.statusCloseBtn.addEventListener("click", hideBanners);
-el.errorCloseBtn.addEventListener("click", hideBanners);
+    try {
+      if (id) {
+        const updated = await apiFetch(`/api/students/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        showToast(`Updated ${updated.name}`);
+      } else {
+        const created = await apiFetch("/api/students", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast(`Added ${created.name}`);
+      }
+      closeFormModal();
+      await Promise.all([loadStudents(), loadStats()]);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
 
-document.addEventListener("DOMContentLoaded", () => {
-  checkHealth();
-  loadStudents();
-});
+  async function handleDeleteStudent(student) {
+    const confirmed = window.confirm(`Delete portfolio for ${student.name}? This cannot be undone.`);
+    if (!confirmed) return;
+
+    try {
+      await apiFetch(`/api/students/${encodeURIComponent(student.id)}`, { method: "DELETE" });
+      if (state.activeStudent && state.activeStudent.id === student.id) {
+        closeDetailModal();
+      }
+      showToast(`Deleted ${student.name}`);
+      await Promise.all([loadStudents(), loadStats()]);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function clearFilters() {
+    $("search-input").value = "";
+    $("category-filter").value = "";
+    $("proficiency-filter").value = "";
+    $("year-filter").value = "";
+    state.selectedSkill = "";
+    updateActiveSkillBadge();
+    loadStudents();
+    loadStats();
+  }
+
+  // Event bindings
+  function bindEvents() {
+    $("theme-toggle").addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme");
+      applyTheme(current === "dark" ? "light" : "dark");
+    });
+
+    $("retry-connect-btn").addEventListener("click", initApp);
+    $("add-student-btn").addEventListener("click", () => openFormModal(null));
+    $("form-close-btn").addEventListener("click", closeFormModal);
+    $("form-cancel-btn").addEventListener("click", closeFormModal);
+    $("student-form").addEventListener("submit", handleFormSubmit);
+
+    $("add-skill-row-btn").addEventListener("click", () => addSkillRow());
+    $("add-project-row-btn").addEventListener("click", () => addProjectRow());
+    $("add-cert-row-btn").addEventListener("click", () => addCertRow());
+
+    $("detail-close-btn").addEventListener("click", closeDetailModal);
+    $("detail-edit-btn").addEventListener("click", () => {
+      if (!state.activeStudent) return;
+      const target = state.activeStudent;
+      closeDetailModal();
+      openFormModal(target);
+    });
+    $("detail-delete-btn").addEventListener("click", () => {
+      if (state.activeStudent) handleDeleteStudent(state.activeStudent);
+    });
+
+    $("share-profile-btn").addEventListener("click", async () => {
+      if (!state.activeStudent) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("student", state.activeStudent.id);
+      try {
+        await navigator.clipboard.writeText(url.toString());
+        showToast("Shareable profile link copied!");
+      } catch (_) {
+        showToast(url.toString());
+      }
+    });
+
+    $("export-json-btn").addEventListener("click", () => {
+      if (!state.activeStudent) return;
+      const blob = new Blob([JSON.stringify(state.activeStudent, null, 2)], {
+        type: "application/json",
+      });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${state.activeStudent.name.toLowerCase().replace(/\s+/g, "-")}-portfolio.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+
+    $("print-profile-btn").addEventListener("click", () => window.print());
+
+    $("search-input").addEventListener("input", () => {
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = setTimeout(loadStudents, 220);
+    });
+    $("category-filter").addEventListener("change", loadStudents);
+    $("proficiency-filter").addEventListener("change", loadStudents);
+    $("year-filter").addEventListener("change", loadStudents);
+    $("clear-filters-btn").addEventListener("click", clearFilters);
+    $("empty-reset-btn").addEventListener("click", clearFilters);
+
+    // Close modals on backdrop click or Escape
+    ["detail-modal", "form-modal"].forEach((modalId) => {
+      $(modalId).addEventListener("click", (e) => {
+        if (e.target.id === modalId) {
+          if (modalId === "detail-modal") closeDetailModal();
+          else closeFormModal();
+        }
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (!$("form-modal").classList.contains("hidden")) closeFormModal();
+        else if (!$("detail-modal").classList.contains("hidden")) closeDetailModal();
+      }
+    });
+  }
+
+  async function initApp() {
+    const healthy = await checkHealth();
+    if (!healthy) return;
+
+    await Promise.all([loadStudents(), loadStats()]);
+
+    // Open shared profile if ?student=<id> is in URL
+    const params = new URLSearchParams(window.location.search);
+    const sharedId = params.get("student");
+    if (sharedId) {
+      try {
+        const student = await apiFetch(`/api/students/${encodeURIComponent(sharedId)}`);
+        openDetailModal(student, false);
+      } catch (_) {
+        showToast("Shared student profile not found.");
+      }
+    }
+  }
+
+  initTheme();
+  bindEvents();
+  initApp();
+})();
+

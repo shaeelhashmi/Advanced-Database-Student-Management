@@ -1,216 +1,294 @@
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniversityDB — Student Management</title>
+  <title>Students Skill Portfolio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="styles.css" />
+  <script src="config.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
-
-  <header class="app-header">
-    <div class="container header-inner">
-      <div class="header-title">
-        <h1>UniversityDB student management</h1>
-        <p class="subtitle">MongoDB sharded cluster (mongos) &amp; FastAPI CRUD console</p>
+  <div class="app-shell">
+    <header class="topbar no-print">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">SP</div>
+        <div>
+          <h1 class="brand-title">Students Skill Portfolio</h1>
+          <p class="brand-subtitle">Cohort Talent Directory &amp; Capability Matrix</p>
+        </div>
       </div>
-      <div class="status-group" aria-live="polite">
-        <span id="api-status-badge" class="badge badge-neutral">
-          <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" />
-            <path d="M10 6v4l2.5 1.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span id="api-status-text">Checking API…</span>
+
+      <div class="topbar-actions">
+        <span id="connection-pill" class="status-pill status-checking" title="Backend connection status">
+          <span class="status-dot"></span>
+          <span id="connection-text">Connecting...</span>
         </span>
-        <button id="refresh-health-btn" type="button" class="btn btn-header btn-sm">Check status</button>
-      </div>
-    </div>
-  </header>
 
-  <main id="main-content" class="container main-content" tabindex="-1">
-    <div id="status-banner" class="alert alert-success hidden" role="status" aria-live="polite">
-      <div class="alert-content">
-        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="M7 10.2 9 12.2 13.2 8" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span id="status-message"></span>
-      </div>
-      <button id="status-close-btn" type="button" class="alert-close" aria-label="Dismiss status message">&times;</button>
-    </div>
+        <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle dark or light theme">
+          <span id="theme-icon" aria-hidden="true">☾</span>
+          <span id="theme-label">Dark</span>
+        </button>
 
-    <div id="error-banner" class="alert alert-error hidden" role="alert" aria-live="assertive">
-      <div class="alert-content">
-        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="M10 6.5v4.2M10 13.5h.01" stroke-linecap="round" />
-        </svg>
-        <span id="error-message"></span>
-      </div>
-      <button id="error-close-btn" type="button" class="alert-close" aria-label="Dismiss error message">&times;</button>
-    </div>
-
-    <section class="toolbar card" aria-label="Search, filter, and actions">
-      <div class="toolbar-fields">
-        <div class="field-group field-search">
-          <label for="search-input">Search by name</label>
-          <input id="search-input" type="search" placeholder="e.g. Ali Khan" autocomplete="off" />
-        </div>
-
-        <div class="field-group field-dept">
-          <label for="department-filter">Department</label>
-          <select id="department-filter">
-            <option value="All">All departments</option>
-            <option value="CS">CS</option>
-            <option value="SE">SE</option>
-            <option value="EE">EE</option>
-            <option value="AI">AI</option>
-          </select>
-        </div>
-
-        <div class="field-group field-lookup">
-          <label for="lookup-id-input">Find by student ID</label>
-          <div class="lookup-row">
-            <input id="lookup-id-input" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 1001" />
-            <button id="lookup-btn" type="button" class="btn btn-secondary">View ID</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="toolbar-actions">
-        <button id="open-add-btn" type="button" class="btn btn-primary">
-          <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M10 4.5v11M4.5 10h11" stroke-linecap="round" />
-          </svg>
-          <span>Add student</span>
+        <button id="add-student-btn" class="btn btn-primary" type="button">
+          + Add Student
         </button>
       </div>
-    </section>
+    </header>
 
-    <section class="card table-card" aria-label="Students directory">
-      <div class="table-header-row">
-        <h2>Students directory</h2>
-        <div class="table-meta">
-          <span id="loading-indicator" class="loading-pill hidden" role="status" aria-live="polite">Loading…</span>
-          <span id="total-count" class="total-count">Total: 0</span>
+    <div id="api-banner" class="api-banner hidden no-print" role="alert">
+      <div>
+        <strong>Backend unreachable:</strong>
+        <span id="api-banner-msg">Start the FastAPI server or check your Render API URL in <code>frontend/config.js</code>.</span>
+      </div>
+      <button id="retry-connect-btn" class="btn btn-sm btn-ghost" type="button">Retry</button>
+    </div>
+
+    <main class="main-content">
+      <!-- Cohort Bento Analytics -->
+      <section class="bento-analytics no-print" aria-label="Cohort Analytics">
+        <div class="kpi-grid">
+          <article class="bento-card kpi-card">
+            <span class="kpi-label">Total Students</span>
+            <strong id="stat-students" class="kpi-value">0</strong>
+            <span class="kpi-foot">Active portfolios</span>
+          </article>
+
+          <article class="bento-card kpi-card">
+            <span class="kpi-label">Skills Logged</span>
+            <strong id="stat-skills" class="kpi-value">0</strong>
+            <span class="kpi-foot">Verified entries</span>
+          </article>
+
+          <article class="bento-card kpi-card">
+            <span class="kpi-label">Avg Proficiency</span>
+            <strong id="stat-avg" class="kpi-value">0.0</strong>
+            <span class="kpi-foot">Out of 5.0 scale</span>
+          </article>
+
+          <article class="bento-card kpi-card">
+            <span class="kpi-label">Leading Domain</span>
+            <strong id="stat-top-cat" class="kpi-value kpi-value-text">—</strong>
+            <span class="kpi-foot">Most represented</span>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <article class="bento-card chart-card">
+            <div class="card-head">
+              <h2>Skill Distribution by Category</h2>
+              <span class="card-caption">Count &amp; average level</span>
+            </div>
+            <div id="category-bars" class="category-bars"></div>
+          </article>
+
+          <article class="bento-card chart-card">
+            <div class="card-head">
+              <h2>Top Cohort Skills</h2>
+              <span class="card-caption">Click any skill to filter</span>
+            </div>
+            <div id="top-skills-cloud" class="top-skills-cloud"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Search & Filter Toolbar -->
+      <section class="bento-card filter-toolbar no-print" aria-label="Search and Filter Students">
+        <div class="filter-row">
+          <div class="field-wrap field-search">
+            <label for="search-input">Search</label>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search student, major, skill, or project..."
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field-wrap">
+            <label for="category-filter">Category</label>
+            <select id="category-filter">
+              <option value="">All Categories</option>
+              <option value="Frontend">Frontend</option>
+              <option value="Backend">Backend</option>
+              <option value="Data & AI">Data &amp; AI</option>
+              <option value="DevOps">DevOps</option>
+              <option value="Design">Design</option>
+              <option value="Mobile">Mobile</option>
+            </select>
+          </div>
+
+          <div class="field-wrap">
+            <label for="proficiency-filter">Min Proficiency</label>
+            <select id="proficiency-filter">
+              <option value="">Any Level</option>
+              <option value="2">2+ Developing</option>
+              <option value="3">3+ Intermediate</option>
+              <option value="4">4+ Advanced</option>
+              <option value="5">5 Expert</option>
+            </select>
+          </div>
+
+          <div class="field-wrap">
+            <label for="year-filter">Academic Year</label>
+            <select id="year-filter">
+              <option value="">All Years</option>
+              <option value="Freshman">Freshman</option>
+              <option value="Sophomore">Sophomore</option>
+              <option value="Junior">Junior</option>
+              <option value="Senior">Senior</option>
+              <option value="Graduate">Graduate</option>
+            </select>
+          </div>
+
+          <div class="filter-actions">
+            <button id="clear-filters-btn" class="btn btn-ghost" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="filter-meta">
+          <span id="results-count">Loading students...</span>
+          <span id="active-skill-badge" class="active-skill-badge hidden"></span>
+        </div>
+      </section>
+
+      <!-- Student Directory Grid -->
+      <section class="directory-section no-print" aria-label="Student Directory">
+        <div id="students-grid" class="students-grid"></div>
+        <div id="empty-state" class="bento-card empty-state hidden">
+          <h3>No matching student portfolios</h3>
+          <p class="serif-note">Try clearing your filters or add a new student profile to the cohort.</p>
+          <button id="empty-reset-btn" class="btn btn-primary" type="button">Clear Filters</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Student Detail Modal (Also used for Shareable & Print View) -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+    <div class="modal-panel detail-panel">
+      <div class="modal-toolbar no-print">
+        <div class="modal-toolbar-left">
+          <button id="share-profile-btn" class="btn btn-sm btn-ghost" type="button">Share Link</button>
+          <button id="export-json-btn" class="btn btn-sm btn-ghost" type="button">Export JSON</button>
+          <button id="print-profile-btn" class="btn btn-sm btn-ghost" type="button">Print / PDF</button>
+        </div>
+        <div class="modal-toolbar-right">
+          <button id="detail-edit-btn" class="btn btn-sm btn-ghost" type="button">Edit</button>
+          <button id="detail-delete-btn" class="btn btn-sm btn-danger" type="button">Delete</button>
+          <button id="detail-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close detail modal">✕</button>
         </div>
       </div>
 
-      <div class="table-responsive">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Student ID</th>
-              <th scope="col">Name</th>
-              <th scope="col">Department</th>
-              <th scope="col">Semester</th>
-              <th scope="col">Email</th>
-              <th scope="col">CGPA</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="students-tbody">
-            <tr>
-              <td colspan="7" class="empty-cell">Loading student records…</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <div id="detail-body" class="detail-body"></div>
+    </div>
+  </div>
 
-      <nav class="pagination-bar" aria-label="Students pagination">
-        <button id="prev-page-btn" type="button" class="btn btn-secondary btn-sm">Previous</button>
-        <span id="page-info" class="page-info">Page 1 of 1</span>
-        <button id="next-page-btn" type="button" class="btn btn-secondary btn-sm">Next</button>
-      </nav>
-    </section>
-  </main>
-
-  <!-- Add / Edit Student Dialog -->
-  <dialog id="form-dialog" class="modal-dialog" aria-labelledby="form-dialog-title">
-    <div class="modal-card">
+  <!-- Add / Edit Student Modal -->
+  <div id="form-modal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="form-modal-title">
+    <div class="modal-panel form-panel">
       <div class="modal-header">
-        <h2 id="form-dialog-title">Add student</h2>
-        <button id="close-form-dialog-btn" type="button" class="icon-close" aria-label="Close student form">&times;</button>
+        <h2 id="form-modal-title">Add Student Portfolio</h2>
+        <button id="form-close-btn" class="btn btn-sm btn-ghost" type="button" aria-label="Close form modal">✕</button>
       </div>
-      <form id="student-form" novalidate>
-        <div id="form-error-box" class="form-error-box hidden" role="alert"></div>
 
-        <div class="form-grid">
-          <div class="field-group">
-            <label for="form-student-id">Student ID</label>
-            <input id="form-student-id" name="studentId" type="number" inputmode="numeric" min="1" step="1" placeholder="e.g. 1001" required />
-            <p id="form-student-id-error" class="field-error hidden"></p>
+      <form id="student-form" class="student-form">
+        <input type="hidden" id="student-id" />
+
+        <div class="form-section">
+          <h3>Basic Information</h3>
+          <div class="form-grid-2">
+            <div class="field-wrap">
+              <label for="f-name">Full Name *</label>
+              <input id="f-name" type="text" required maxlength="120" placeholder="e.g. Aisha Khan" />
+            </div>
+            <div class="field-wrap">
+              <label for="f-email">Email *</label>
+              <input id="f-email" type="email" required maxlength="160" placeholder="aisha@university.edu" />
+            </div>
+            <div class="field-wrap">
+              <label for="f-major">Major / Track *</label>
+              <input id="f-major" type="text" required maxlength="120" placeholder="Computer Science" />
+            </div>
+            <div class="field-wrap">
+              <label for="f-year">Academic Year *</label>
+              <select id="f-year" required>
+                <option value="Freshman">Freshman</option>
+                <option value="Sophomore">Sophomore</option>
+                <option value="Junior">Junior</option>
+                <option value="Senior" selected>Senior</option>
+                <option value="Graduate">Graduate</option>
+              </select>
+            </div>
           </div>
 
-          <div class="field-group">
-            <label for="form-name">Full name</label>
-            <input id="form-name" name="name" type="text" maxlength="120" placeholder="e.g. Ali Khan" required />
-            <p id="form-name-error" class="field-error hidden"></p>
+          <div class="form-grid-color">
+            <div class="field-wrap">
+              <label for="f-bio">Short Bio *</label>
+              <textarea id="f-bio" rows="3" required maxlength="1000" placeholder="Describe focus areas, interests, and engineering strengths..."></textarea>
+            </div>
+            <div class="field-wrap">
+              <label for="f-color">Accent Color</label>
+              <input id="f-color" type="color" value="#4f46e5" />
+            </div>
           </div>
 
-          <div class="field-group">
-            <label for="form-department">Department</label>
-            <input id="form-department" name="department" type="text" maxlength="60" placeholder="e.g. CS" required />
-            <p id="form-department-error" class="field-error hidden"></p>
-          </div>
-
-          <div class="field-group">
-            <label for="form-semester">Semester (1–8)</label>
-            <input id="form-semester" name="semester" type="number" inputmode="numeric" min="1" max="8" step="1" placeholder="e.g. 5" required />
-            <p id="form-semester-error" class="field-error hidden"></p>
-          </div>
-
-          <div class="field-group full-width">
-            <label for="form-email">Email</label>
-            <input id="form-email" name="email" type="email" inputmode="email" placeholder="student@example.edu" required />
-            <p id="form-email-error" class="field-error hidden"></p>
-          </div>
-
-          <div class="field-group full-width">
-            <label for="form-cgpa">CGPA (0.00–4.00)</label>
-            <input id="form-cgpa" name="cgpa" type="number" inputmode="decimal" min="0" max="4" step="0.01" placeholder="e.g. 3.45" required />
-            <p id="form-cgpa-error" class="field-error hidden"></p>
+          <div class="form-grid-3">
+            <div class="field-wrap">
+              <label for="f-github">GitHub URL</label>
+              <input id="f-github" type="url" placeholder="https://github.com/..." />
+            </div>
+            <div class="field-wrap">
+              <label for="f-linkedin">LinkedIn URL</label>
+              <input id="f-linkedin" type="url" placeholder="https://linkedin.com/in/..." />
+            </div>
+            <div class="field-wrap">
+              <label for="f-portfolio">Personal Website</label>
+              <input id="f-portfolio" type="url" placeholder="https://..." />
+            </div>
           </div>
         </div>
 
-        <div class="modal-footer">
-          <button id="cancel-form-btn" type="button" class="btn btn-secondary">Cancel</button>
-          <button id="submit-form-btn" type="submit" class="btn btn-primary">Save student</button>
+        <div class="form-section">
+          <div class="section-row-head">
+            <h3>Skills</h3>
+            <button id="add-skill-row-btn" class="btn btn-sm btn-ghost" type="button">+ Add Skill</button>
+          </div>
+          <div id="skills-rows" class="dynamic-rows"></div>
+        </div>
+
+        <div class="form-section">
+          <div class="section-row-head">
+            <h3>Projects</h3>
+            <button id="add-project-row-btn" class="btn btn-sm btn-ghost" type="button">+ Add Project</button>
+          </div>
+          <div id="projects-rows" class="dynamic-rows"></div>
+        </div>
+
+        <div class="form-section">
+          <div class="section-row-head">
+            <h3>Certifications</h3>
+            <button id="add-cert-row-btn" class="btn btn-sm btn-ghost" type="button">+ Add Certification</button>
+          </div>
+          <div id="certs-rows" class="dynamic-rows"></div>
+        </div>
+
+        <div class="form-footer">
+          <button id="form-cancel-btn" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="form-submit-btn" class="btn btn-primary" type="submit">Save Portfolio</button>
         </div>
       </form>
     </div>
-  </dialog>
+  </div>
 
-  <!-- View Details Dialog -->
-  <dialog id="view-dialog" class="modal-dialog" aria-labelledby="view-dialog-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="view-dialog-title">Student details</h2>
-        <button id="close-view-dialog-btn" type="button" class="icon-close" aria-label="Close student details">&times;</button>
-      </div>
-      <dl id="view-details-list" class="details-list"></dl>
-      <div class="modal-footer">
-        <button id="ok-view-btn" type="button" class="btn btn-primary">Close</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Delete Confirmation Dialog -->
-  <dialog id="delete-dialog" class="modal-dialog modal-sm" aria-labelledby="delete-dialog-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="delete-dialog-title">Delete student?</h2>
-        <button id="close-delete-dialog-btn" type="button" class="icon-close" aria-label="Close delete confirmation">&times;</button>
-      </div>
-      <p id="delete-confirm-text" class="confirm-text">This permanently removes the student record from UniversityDB and cannot be undone.</p>
-      <div class="modal-footer">
-        <button id="cancel-delete-btn" type="button" class="btn btn-secondary">Cancel</button>
-        <button id="confirm-delete-btn" type="button" class="btn btn-danger">Delete student</button>
-      </div>
-    </div>
-  </dialog>
+  <div id="toast-container" class="toast-container no-print" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
 </html>
+

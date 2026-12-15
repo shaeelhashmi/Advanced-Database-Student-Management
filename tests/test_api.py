@@ -1,191 +1,211 @@
-"""End-to-end verification script for Assignment 3 Part D1 test cases."""
+import asyncio
+from copy import deepcopy
+from types import SimpleNamespace
+from typing import Any, Optional
 
-import json
-import subprocess
-import sys
-import time
-from pathlib import Path
+from bson import ObjectId
+from fastapi.testclient import TestClient
+import pytest
 
-import httpx
-
-BASE_URL = "http://127.0.0.1:8000/api"
-ROOT_DIR = Path(__file__).resolve().parent.parent
-RESULTS_PATH = ROOT_DIR / "evidence" / "test_results.json"
+from backend.database import seed_if_empty
+from backend.main import app, check_db_health, get_collection
 
 
-def run_docker(*args: str) -> None:
-    subprocess.run(["docker", *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+class _FakeCursor:
+    def __init__(self, docs: list[dict[str, Any]]):
+        self._docs = docs
+
+    async def to_list(self, length: Optional[int] = None) -> list[dict[str, Any]]:
+        if length is None:
+            return [deepcopy(doc) for doc in self._docs]
+        return [deepcopy(doc) for doc in self._docs[:length]]
 
 
-def main() -> int:
-    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    results = []
-    sample_payloads = {}
+class FakeCollection:
+    """In-memory async collection mimicking Motor's students collection."""
 
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as client:
-        # Ensure clean slate for studentId 1001 if left over
-        client.delete("/students/1001")
+    def __init__(self) -> None:
+        self._docs: list[dict[str, Any]] = []
 
-        # 1. Create a valid student; confirm it appears in database
-        create_payload = {
-            "studentId": 1001,
-            "name": "Ali Khan",
-            "department": "CS",
-            "semester": 5,
-            "email": "ali@example.edu",
-            "cgpa": 3.45,
-        }
-        r1 = client.post("/students", json=create_payload)
-        assert r1.status_code == 201, f"Expected 201, got {r1.status_code}: {r1.text}"
-        r1_get = client.get("/students/1001")
-        assert r1_get.status_code == 200 and r1_get.json()["name"] == "Ali Khan"
-        sample_payloads["POST /api/students"] = {"request": create_payload, "status": r1.status_code, "response": r1.json()}
-        results.append({
-            "id": "D1-1",
-            "testCase": "Create a valid student (studentId 1001)",
-            "expected": "HTTP 201 Created and persisted in UniversityDB.students",
-            "actual": f"HTTP {r1.status_code}; GET /api/students/1001 returned '{r1_get.json()['name']}'",
-            "status": "PASS",
-        })
+    async def count_documents(self, query: dict[str, Any]) -> int:
+        if not query:
+            return len(self._docs)
+        return sum(1 for doc in self._docs if self._matches(doc, query))
 
-        # 2. Create a duplicate studentId; confirm rejection (409)
-        r2 = client.post("/students", json=create_payload)
-        assert r2.status_code == 409, f"Expected 409, got {r2.status_code}: {r2.text}"
-        results.append({
-            "id": "D1-2",
-            "testCase": "Create a duplicate studentId (1001)",
-            "expected": "HTTP 409 Conflict",
-            "actual": f"HTTP {r2.status_code}: {r2.json()['detail']}",
-            "status": "PASS",
-        })
+    def find(self, query: Optional[dict[str, Any]] = None) -> _FakeCursor:
+        query = query or {}
+        matched = [doc for doc in self._docs if self._matches(doc, query)]
+        return _FakeCursor(matched)
 
-        # 3. Search by name and filter by department
-        r3 = client.get("/students", params={"search": "Ali", "department": "CS", "page": 1, "limit": 10})
-        assert r3.status_code == 200
-        ids = [item["studentId"] for item in r3.json()["data"]]
-        assert 1001 in ids, f"Expected 1001 in search results, got {ids}"
-        sample_payloads["GET /api/students"] = {"status": r3.status_code, "response": r3.json()}
-        results.append({
-            "id": "D1-3",
-            "testCase": "Search by name ('Ali') and filter by department ('CS')",
-            "expected": "HTTP 200 with matching student records including 1001",
-            "actual": f"HTTP {r3.status_code}; matched {len(ids)} record(s), studentIds={ids}",
-            "status": "PASS",
-        })
+    async def find_one(self, query: dict[str, Any]) -> Optional[dict[str, Any]]:
+        for doc in self._docs:
+            if self._matches(doc, query):
+                return deepcopy(doc)
+        return None
 
-        # 4. Retrieve a student by studentId
-        r4 = client.get("/students/1001")
-        assert r4.status_code == 200 and r4.json()["studentId"] == 1001
-        sample_payloads["GET /api/students/1001"] = {"status": r4.status_code, "response": r4.json()}
-        results.append({
-            "id": "D1-4",
-            "testCase": "Retrieve student by studentId (1001)",
-            "expected": "HTTP 200 with student 1001 document",
-            "actual": f"HTTP {r4.status_code}; returned studentId={r4.json()['studentId']}",
-            "status": "PASS",
-        })
+    async def insert_one(self, doc: dict[str, Any]) -> SimpleNamespace:
+        stored = deepcopy(doc)
+        stored.setdefault("_id", ObjectId())
+        self._docs.append(stored)
+        return SimpleNamespace(inserted_id=stored["_id"])
 
-        # 5. Update department and CGPA; verify persisted values
-        update_payload = {"department": "SE", "cgpa": 3.85}
-        r5 = client.put("/students/1001", json=update_payload)
-        assert r5.status_code == 200
-        r5_get = client.get("/students/1001")
-        assert r5_get.json()["department"] == "SE" and r5_get.json()["cgpa"] == 3.85
-        sample_payloads["PUT /api/students/1001"] = {"request": update_payload, "status": r5.status_code, "response": r5.json()}
-        results.append({
-            "id": "D1-5",
-            "testCase": "Update department ('SE') and CGPA (3.85) for student 1001",
-            "expected": "HTTP 200 and persisted values verified via GET",
-            "actual": f"HTTP {r5.status_code}; persisted department='{r5_get.json()['department']}', cgpa={r5_get.json()['cgpa']}",
-            "status": "PASS",
-        })
+    async def insert_many(self, docs: list[dict[str, Any]]) -> SimpleNamespace:
+        ids = []
+        for doc in docs:
+            res = await self.insert_one(doc)
+            ids.append(res.inserted_id)
+        return SimpleNamespace(inserted_ids=ids)
 
-        # 6. Submit invalid semester and invalid CGPA; confirm validation
-        invalid_payload = {
-            "studentId": 1002,
-            "name": "Invalid Student",
-            "department": "CS",
-            "semester": 9,
-            "email": "invalid@example.edu",
-            "cgpa": 4.5,
-        }
-        r6 = client.post("/students", json=invalid_payload)
-        assert r6.status_code == 400, f"Expected 400, got {r6.status_code}: {r6.text}"
-        results.append({
-            "id": "D1-6",
-            "testCase": "Submit invalid semester (9) and invalid CGPA (4.5)",
-            "expected": "HTTP 400 Bad Request with field validation errors",
-            "actual": f"HTTP {r6.status_code}; {r6.json()['detail']} ({len(r6.json()['errors'])} field error(s))",
-            "status": "PASS",
-        })
+    async def replace_one(self, query: dict[str, Any], replacement: dict[str, Any]) -> SimpleNamespace:
+        for idx, doc in enumerate(self._docs):
+            if self._matches(doc, query):
+                updated = deepcopy(replacement)
+                updated["_id"] = doc["_id"]
+                self._docs[idx] = updated
+                return SimpleNamespace(matched_count=1, modified_count=1)
+        return SimpleNamespace(matched_count=0, modified_count=0)
 
-        # 7. Delete a student after confirmation
-        r7 = client.delete("/students/1001")
-        assert r7.status_code == 200
-        r7_get = client.get("/students/1001")
-        assert r7_get.status_code == 404
-        sample_payloads["DELETE /api/students/1001"] = {"status": r7.status_code, "response": r7.json()}
-        results.append({
-            "id": "D1-7",
-            "testCase": "Delete student 1001 and verify removal",
-            "expected": "HTTP 200 OK and subsequent GET returns 404",
-            "actual": f"HTTP {r7.status_code}: {r7.json()['message']}; subsequent GET returned HTTP {r7_get.status_code}",
-            "status": "PASS",
-        })
+    async def delete_one(self, query: dict[str, Any]) -> SimpleNamespace:
+        for idx, doc in enumerate(self._docs):
+            if self._matches(doc, query):
+                del self._docs[idx]
+                return SimpleNamespace(deleted_count=1)
+        return SimpleNamespace(deleted_count=0)
 
-        # 8. Request a non-existent student; verify 404
-        r8 = client.get("/students/999999")
-        assert r8.status_code == 404
-        results.append({
-            "id": "D1-8",
-            "testCase": "Request non-existent student (999999)",
-            "expected": "HTTP 404 Not Found",
-            "actual": f"HTTP {r8.status_code}: {r8.json()['detail']}",
-            "status": "PASS",
-        })
-
-        # 9. Temporarily stop mongos; show graceful error handling, then restore and verify recovery
-        run_docker("stop", "mongo-mongos")
-        try:
-            r9_health_down = client.get("/health")
-            r9_list_down = client.get("/students")
-            assert r9_health_down.status_code == 503, f"Expected 503, got {r9_health_down.status_code}"
-            assert r9_list_down.status_code == 503, f"Expected 503, got {r9_list_down.status_code}"
-            assert "traceback" not in r9_list_down.text.lower()
-        finally:
-            run_docker("start", "mongo-mongos")
-
-        # Wait for mongos recovery
-        recovered = False
-        for _ in range(30):
-            r_up = client.get("/health")
-            if r_up.status_code == 200 and r_up.json().get("mongodb") == "connected":
-                recovered = True
-                break
-            time.sleep(1)
-
-        assert recovered, "mongos did not recover in time"
-        r9_list_up = client.get("/students")
-        assert r9_list_up.status_code == 200
-        sample_payloads["GET /api/health"] = {"status": 200, "response": r_up.json()}
-        results.append({
-            "id": "D1-9",
-            "testCase": "Stop mongos, verify graceful error handling, restore mongos, verify recovery",
-            "expected": "HTTP 503 sanitized JSON while down; HTTP 200 after restore",
-            "actual": (
-                f"While stopped: /api/health={r9_health_down.status_code}, "
-                f"/api/students={r9_list_down.status_code} ('{r9_list_down.json()['detail']}'). "
-                f"After restore: /api/health=200 (connected), /api/students=200."
-            ),
-            "status": "PASS",
-        })
-
-    output = {"results": results, "samplePayloads": sample_payloads}
-    RESULTS_PATH.write_text(json.dumps(output, indent=2), encoding="utf-8")
-    print(f"All {len(results)} D1 tests PASSED. Evidence saved to {RESULTS_PATH}")
-    return 0
+    @staticmethod
+    def _matches(doc: dict[str, Any], query: dict[str, Any]) -> bool:
+        for key, value in query.items():
+            if doc.get(key) != value:
+                return False
+        return True
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+@pytest.fixture()
+def client():
+    fake_col = FakeCollection()
+    asyncio.run(seed_if_empty(fake_col))
+
+    app.dependency_overrides[get_collection] = lambda: fake_col
+    app.dependency_overrides[check_db_health] = lambda: True
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+
+
+def test_health_check(client: TestClient):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "database": "connected"}
+
+
+def test_list_seeded_students(client: TestClient):
+    res = client.get("/api/students")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 6
+    assert all("id" in s and "skills" in s for s in data)
+
+
+def test_filter_students(client: TestClient):
+    # Search query
+    res_q = client.get("/api/students", params={"q": "Aisha"})
+    assert res_q.status_code == 200
+    assert [s["name"] for s in res_q.json()] == ["Aisha Khan"]
+
+    # Combined category + min_proficiency
+    res_cat = client.get(
+        "/api/students",
+        params={"category": "DevOps", "min_proficiency": 5},
+    )
+    assert res_cat.status_code == 200
+    assert [s["name"] for s in res_cat.json()] == ["Liam O'Connor"]
+
+    # Academic year
+    res_yr = client.get("/api/students", params={"year": "Graduate"})
+    assert res_yr.status_code == 200
+    assert [s["name"] for s in res_yr.json()] == ["Mateo Alvarez"]
+
+
+def test_crud_lifecycle(client: TestClient):
+    payload = {
+        "name": "Nadia Patel",
+        "email": "nadia.patel@university.edu",
+        "major": "Cybersecurity",
+        "year": "Senior",
+        "avatar_color": "#059669",
+        "bio": "Security engineer focused on threat modeling and cloud hardening.",
+        "github_url": "https://github.com/nadia-sec",
+        "linkedin_url": None,
+        "portfolio_url": None,
+        "skills": [
+            {"name": "Python", "category": "Backend", "proficiency": 5},
+            {"name": "Docker", "category": "DevOps", "proficiency": 4},
+        ],
+        "projects": [
+            {
+                "title": "AuditTrail",
+                "description": "Container vulnerability scanner for CI.",
+                "tech_stack": ["Python", "Docker"],
+                "url": "https://github.com/nadia-sec/audittrail",
+            }
+        ],
+        "certifications": [
+            {
+                "name": "CompTIA Security+",
+                "issuer": "CompTIA",
+                "year": 2025,
+                "credential_id": "SEC-9912",
+            }
+        ],
+    }
+
+    # Create
+    create_res = client.post("/api/students", json=payload)
+    assert create_res.status_code == 201
+    created = create_res.json()
+    student_id = created["id"]
+    assert created["name"] == "Nadia Patel"
+
+    # Read
+    get_res = client.get(f"/api/students/{student_id}")
+    assert get_res.status_code == 200
+    assert get_res.json()["email"] == "nadia.patel@university.edu"
+
+    # Update
+    payload["year"] = "Graduate"
+    payload["skills"].append({"name": "Terraform", "category": "DevOps", "proficiency": 4})
+    put_res = client.put(f"/api/students/{student_id}", json=payload)
+    assert put_res.status_code == 200
+    assert put_res.json()["year"] == "Graduate"
+    assert len(put_res.json()["skills"]) == 3
+
+    # Delete
+    del_res = client.delete(f"/api/students/{student_id}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    # Verify deleted
+    missing_res = client.get(f"/api/students/{student_id}")
+    assert missing_res.status_code == 404
+
+
+def test_invalid_and_missing_ids(client: TestClient):
+    bad_res = client.get("/api/students/not-an-object-id")
+    assert bad_res.status_code == 400
+
+    missing_res = client.get(f"/api/students/{ObjectId()}")
+    assert missing_res.status_code == 404
+
+
+def test_cohort_stats(client: TestClient):
+    res = client.get("/api/stats")
+    assert res.status_code == 200
+    stats = res.json()
+    assert stats["total_students"] == 6
+    assert stats["total_skills"] == 30
+    assert stats["avg_proficiency"] > 0
+    assert stats["top_category"] in {"Backend", "Frontend", "Data & AI", "DevOps", "Design", "Mobile"}
+    assert len(stats["top_skills"]) > 0
 

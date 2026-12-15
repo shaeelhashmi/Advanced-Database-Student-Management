@@ -1,28 +1,55 @@
-# Assignment 3 — MongoDB Sharded Cluster & Full-Stack CRUD Application
+# Students Skill Portfolio
 
-Self-managed 6-node MongoDB sharded cluster running on Docker (`default` context), paired with an asynchronous Python/FastAPI REST API and a plain HTML/CSS/JS CRUD frontend.
+Full-stack **Students Skill Portfolio** web application featuring a multi-student directory, cohort-level skill analytics, individual student portfolio views (skills, proficiency bars, SVG category radar chart, projects, certifications), full CRUD, search/filtering, shareable links, and JSON/print export.
 
-## Directory Structure
+## Architecture
 
-```text
-advanced_db_assignment/
-├── cluster/          # Docker Compose and idempotent sharded cluster initialization
-├── backend/          # Python/FastAPI REST API connected to mongos
-├── frontend/         # Plain HTML/CSS/JS CRUD web application
-├── tests/            # End-to-end API and mongos failover verification script
-├── evidence/         # Captured cluster outputs, test results, and UI screenshots
-├── REPORT.md         # Complete assignment report with architecture, outputs, and test table
-└── README.md
-```
+- **Frontend (`frontend/`)**: Static HTML/CSS/JS bento-card dashboard with dark/light theme toggle and **Montserrat**, **Roboto**, and **Lora** (serif) typography. Deployed on **Vercel** (`vercel.json`).
+- **Backend (`backend/`)**: Asynchronous **FastAPI** REST API (`motor` + `pymongo`). Deployed on **Render** (`render.yaml`).
+- **Database**: **MongoDB Atlas** (`MONGODB_URI`, `MONGODB_DB=student_portfolio`), automatically seeded with 6 sample student portfolios on first startup when empty.
 
-## Quick Start
+## Local Setup
 
-1. **Start and initialize the MongoDB sharded cluster:**
+1. **Create and activate virtual environment & install dependencies:**
    ```bash
-   bash cluster/init-cluster.sh
+   python3 -m venv backend/.venv
+   backend/.venv/bin/pip install -r backend/requirements.txt
    ```
-2. **Start the FastAPI backend:**
-   See [backend/README.md](backend/README.md).
-3. **Start the frontend:**
-   See [frontend/README.md](frontend/README.md).
 
+2. **Configure MongoDB Atlas:**
+   ```bash
+   cp backend/.env.example backend/.env
+   ```
+   Edit `backend/.env` and set your `MONGODB_URI`.
+
+3. **Start the FastAPI backend (Terminal 1):**
+   ```bash
+   backend/.venv/bin/uvicorn backend.main:app --reload --port 8000
+   ```
+
+4. **Start the static frontend (Terminal 2):**
+   ```bash
+   python3 -m http.server 3000 -d frontend
+   ```
+   Open `http://localhost:3000` in your browser.
+
+## Deployment
+
+- **Render (Backend)**: Connect this repository on Render using `render.yaml` (`rootDir: backend`) and set `MONGODB_URI` (and optionally `CORS_ORIGINS`) in Render Environment Variables.
+- **Vercel (Frontend)**: Update `RENDER_API_URL` in `frontend/config.js` to your Render service URL, then push to trigger Vercel CI/CD (`outputDirectory: frontend`).
+
+## REST API Endpoints
+
+- `GET /api/health` — Database connectivity check
+- `GET /api/students` — List/filter students (`q`, `skill`, `category`, `min_proficiency`, `year`)
+- `GET /api/students/{student_id}` — Get a single student portfolio
+- `POST /api/students` — Create a new student portfolio
+- `PUT /api/students/{student_id}` — Update an existing student portfolio
+- `DELETE /api/students/{student_id}` — Delete a student portfolio
+- `GET /api/stats` — Cohort skill distribution, averages, and top skills
+
+## Running Tests
+
+```bash
+backend/.venv/bin/pytest tests/test_api.py -v
+```
