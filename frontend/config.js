@@ -1,7 +1,7 @@
 // Configure the FastAPI backend URL.
 // Update RENDER_API_URL after deploying the backend service to Render.
 (function initConfig() {
-  const RENDER_API_URL = "https://your-render-backend.onrender.com";
+  const RENDER_API_URL = "https://advanced-database-student-management-1.onrender.com";
 
   const params = new URLSearchParams(window.location.search);
   const queryApi = params.get("api");
