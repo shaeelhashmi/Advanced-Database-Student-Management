@@ -149,6 +149,16 @@ def _matches_filters(
     return True
 
 
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Root endpoint with API navigation links."""
+    return {
+        "service": "Students Skill Portfolio API",
+        "health": "/api/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/api/health")
 async def health_check(is_healthy: bool = Depends(check_db_health)) -> dict[str, str]:
     """Verify API and MongoDB Atlas connectivity."""
